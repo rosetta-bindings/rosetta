@@ -17,7 +17,11 @@ tell me how many passes that took.''
 Your headers do not change. The agent reads the documentation rosetta already
 carries --- \code{doc} annotations, \code{///} comments, parameter names
 (Chapter~\ref{ch:documentation}) --- and stays inside the constraints rosetta
-already enforces: \code{range}, \code{readonly}, overload resolution.
+already enforces: \code{range}, \code{readonly}, overload resolution. And
+when the agent is to \emph{write code} against the library rather than run
+it, rosetta writes the context files it reads for that --- \code{AGENTS.md},
+\code{CLAUDE.md}, a skill with the full reference
+(Section~\ref{sec:agent-context}).
 
 \section{What an agent needs, and where it comes from}
 
@@ -927,6 +931,196 @@ What to know before choosing it:
   \item \textbf{Limits.} A wall-clock timeout raises \code{TimeoutError} in the
     script; a long call into C++ or into a numpy kernel finishes first.
 \end{itemize}
+
+\section{Writing code against the library: the agent's context}
+\label{sec:agent-context}
+
+Everything so far has the agent \emph{run} your library. Just as often it
+\emph{writes code} against it: a Python script, a Lua plugin, a web page that
+loads the WebAssembly module. For that it needs to know the API before it writes
+a line, how each binding is loaded, and --- the part it cannot guess from the
+C++ headers --- which members a given binding could not bind. Coding agents pick
+this up from \emph{context files} at the root of a project: \code{AGENTS.md} for
+most of them, \code{CLAUDE.md} and the \code{.claude/} folder for Claude Code.
+
+After a generation rosetta already knows all of it, so it writes those files
+too, and rewrites them on every run so they never drift from the API. Ask for
+them in the manifest, and \code{--build} writes them once the bindings are
+generated:
+
+\begin{lstlisting}[style=json]
+"agents": { "out_dir": "." }
+\end{lstlisting}
+
+\noindent or run the step alone, after any generation:
+
+\begin{lstlisting}[style=sh]
+rosetta_gen --agents manifest.json                  # into bindings/agents/
+rosetta_gen --agents manifest.json --out .          # into the project root
+\end{lstlisting}
+
+\subsection*{What is written}
+
+\begin{lstlisting}[style=plain]
+AGENTS.md                              read by most coding agents
+CLAUDE.md                              "@AGENTS.md" + Claude Code notes
+.claude/skills/<lib>-api/SKILL.md      the API reference, as a skill ...
+.claude/skills/<lib>-api/reference.md  ... whose body loads only on demand
+.claude/rules/<lib>-<lang>.md          one per binding language, path-scoped
+.mcp.json                              the mcp target's server, if any
+.claude/settings.json                  only with "allow_mcp_tools": true
+\end{lstlisting}
+
+The split follows \emph{when} an agent reads each file. What is read at the
+start of every session costs context on every task, so it stays short; the
+rest waits until a task needs it.
+
+\begin{center}
+\small
+\begin{tabular}{@{}L{3.4cm}L{3.0cm}L{6.6cm}@{}}
+\toprule
+\textbf{File} & \textbf{Loaded} & \textbf{Holds} \\
+\midrule
+\code{AGENTS.md}, \code{CLAUDE.md} & every session &
+  what the library is, the ground rules, how to regenerate, the bindings
+  table, one line per class, what each target could not bind \\
+\addlinespace
+skill \code{<lib>-api} & when a task needs it &
+  constructors, fields with their \code{range} / \code{choices} /
+  \code{readonly}, methods with parameter and return docs, enums, functions \\
+\addlinespace
+rule \code{<lib>-<lang>} & when files of that language are touched &
+  how to load and call that binding, and what it skipped \\
+\addlinespace
+\code{.mcp.json} & at start, after approval &
+  the server of this chapter, so the agent can also run the library \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Claude Code reads \code{CLAUDE.md}, not \code{AGENTS.md}; the generated
+\code{CLAUDE.md} imports the other with an \code{@AGENTS.md} line, so both
+kinds of agent read one text. A skill's \emph{description} is always visible to
+the agent but its body is not, so a library of three hundred classes costs
+nothing up front. A rule carries \code{paths:} frontmatter --- \code{**/*.py}
+for \lang{python} and \lang{nanobind}, \code{**/*.lua} for \lang{lua}, and so
+on --- and enters the context only while the agent works on such a file.
+Documentation and schema targets (\lang{markdown}, \lang{html},
+\lang{openapi}, \ldots) get no rule: no source file of theirs imports anything.
+
+\subsection*{What the pendulum gets}
+
+For the documented pendulum of Section~\ref{sec:mcp-header}, the always-loaded
+part ends with one line for its one class:
+
+\begin{lstlisting}[style=plain]
+## API at a glance
+
+1 class, 0 enums, 0 free functions. Signatures and full documentation:
+`.claude/skills/pendulum-api/reference.md`.
+
+### Classes
+
+- **`Pendulum`** (`lab::Pendulum`) -- A simple pendulum, integrated with a
+  fixed time step.
+\end{lstlisting}
+
+\noindent and the skill's reference has the detail, with the constraints the
+bindings enforce:
+
+\begin{lstlisting}[style=plain]
+| `length` | `double`         | range 0.1..10      | Length of the rod |
+| `time`   | `double`         | readonly           | Simulated time so far |
+| `trace`  | `vector<double>` | readonly           | Recorded angles, one every 0.05 s |
+
+- `simulate(double seconds, double dt = 0.001) -> double` -- Advance the simulation.
+  - `seconds` -- how long to simulate
+  - `dt` -- the time step, in seconds
+  - returns: the angle at the end, in degrees
+\end{lstlisting}
+
+\noindent The \lang{nanobind} rule opens with its scope and then carries the
+binding's own \emph{Use} instructions, taken from its README:
+
+\begin{lstlisting}[style=plain]
+---
+paths:
+  - "**/*.py"
+  - "**/*.pyi"
+  - "**/*.ipynb"
+---
+# pendulum from nanobind
+
+The nanobind binding of `pendulum` is the module `pendulum`, generated into
+`bindings/nanobind/` (build it with `rosetta_gen --build manifest.json
+--only nanobind`). ...
+\end{lstlisting}
+
+\subsection*{Where the content comes from}
+
+Nothing is written by hand and nothing is re-derived: every line comes from a
+file the generation has just produced.
+
+\begin{center}
+\small
+\begin{tabular}{@{}L{4.9cm}L{8.1cm}@{}}
+\toprule
+\textbf{Source} & \textbf{Gives} \\
+\midrule
+\code{api.json} (Section~\ref{sec:api-diff}) & classes, members, signatures,
+  ranges, and the documentation, carried in optional \code{doc} /
+  \code{returns\_doc} keys that \code{--api-diff} ignores \\
+\addlinespace
+\code{coverage.json} (Chapter~\ref{ch:coverage}) & per target, the members it
+  skipped and why \\
+\addlinespace
+\code{bindings/<lang>/README.md} & how to load and call that binding \\
+\addlinespace
+the manifest & the targets, their module names and folders, the MCP server \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The coverage part matters most. An agent that reads the C++ header of a class
+with a \code{std::function} method will happily call it from Julia; the
+generated \code{AGENTS.md} lists that method under ``Not bound everywhere'',
+and the Julia rule repeats it, with the reason the backend gave.
+
+\subsection*{Running the library, too}
+
+With an \lang{mcp} target, \code{.mcp.json} registers its server at the path
+its build produces (\code{bindings/mcp/build/<name>}, or the target's
+\code{out\_dir}), and \code{CLAUDE.md} tells the agent to check real values
+with it before committing code that depends on them. The two halves of this
+chapter then meet: the agent reads the reference to write the script, and runs
+the library to check what the script will see.
+
+Claude Code asks once before it starts a server declared by a project.
+\code{"allow\_mcp\_tools": true} pre-approves the server and its tools in
+\code{.claude/settings.json}; that is a decision about what an agent may do on
+your machine, so it is never the default.
+
+\subsection*{Re-running over your own files}
+
+\begin{itemize}
+  \item A Markdown file without the \code{Generated by rosetta\_gen --agents}
+    stamp is \textbf{never overwritten}. A hand-written \code{CLAUDE.md} is
+    left alone, with a note to add an \code{@AGENTS.md} line to it.
+  \item \code{.mcp.json} and \code{.claude/settings.json} are
+    \textbf{merged}: your other servers and permissions stay, and a second run
+    changes nothing.
+  \item \code{"claude": false} writes \code{AGENTS.md} alone.
+  \item The command in \code{.mcp.json} is an absolute path on the machine
+    that generated it. If you commit the file, regenerate it on each machine.
+  \item Annotations that \code{api.json} does not carry --- units,
+    \code{pattern}, examples --- are in each backend's README and in the
+    \lang{markdown} target's reference, not in the skill.
+\end{itemize}
+
+\begin{note}
+The keys of \field{agents} are in Appendix~\ref{app:manifest}; the design
+note is \code{docs/AGENT\_CONTEXT.md}.
+\end{note}
 
 \section{Limits}
 

@@ -12,6 +12,7 @@
 // the rest.
 // ---------------------------------------------------------------------------
 
+#include "agents.h"
 #include "build.h"
 #include "emit.h"
 #include "manifest.h"
@@ -165,6 +166,16 @@ static int run_build(const BuildOptions &opt) {
     if (run_cmd(q(generator) + " " + q(bindings_dir)) != 0) {
         std::fprintf(stderr, "rosetta_gen: binding generation failed\n");
         return 1;
+    }
+
+    // 2b. agent context (AGENTS.md / CLAUDE.md / ...), when the manifest asks.
+    // Needs only what generation wrote, so a failing backend build below does
+    // not stop it.
+    if (m.agents.enabled) {
+        std::fprintf(stderr, "== writing agent context\n");
+        if (write_agent_context(m, opt.manifest, bindings_dir) != 0) {
+            return 1;
+        }
     }
 
     // 3. build each declared backend.

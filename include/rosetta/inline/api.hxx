@@ -22,6 +22,12 @@ namespace rosetta::api {
             return buf;
         }
 
+        // `, "key": "text"` — or nothing when the text is empty, so an
+        // undocumented member costs the snapshot no bytes.
+        inline std::string opt(const char *key, const std::string &text) {
+            return text.empty() ? std::string() : ", " + field(key, text);
+        }
+
         inline std::string string_array(const std::vector<std::string> &v) {
             std::string s = "[";
             for (std::size_t i = 0; i < v.size(); ++i) {
@@ -39,7 +45,7 @@ namespace rosetta::api {
             if (p.has_default) {
                 s += ", " + field("default", p.default_text);
             }
-            return s + ", " + flag("out", p.is_out) + "}";
+            return s + ", " + flag("out", p.is_out) + opt("doc", p.doc) + "}";
         }
 
         inline std::string params(const std::vector<GenParam>        &ps,
@@ -58,7 +64,8 @@ namespace rosetta::api {
                    ", \"params\": " + params(m.params, m.param_cpp) + ", " +
                    flag("static", m.is_static) + ", " + flag("const", m.is_const) + ", " +
                    flag("virtual", m.is_virtual) + ", " + flag("pure", m.is_pure) + ", " +
-                   flag("extension", m.is_extension) + "}";
+                   flag("extension", m.is_extension) + opt("doc", m.doc) +
+                   opt("returns_doc", m.returns) + "}";
         }
 
         inline std::string field_entry(const GenField &f) {
@@ -71,7 +78,7 @@ namespace rosetta::api {
             if (!f.choices.empty()) {
                 s += ", \"choices\": " + string_array(f.choices);
             }
-            return s + "}";
+            return s + opt("doc", f.doc) + "}";
         }
 
         inline std::string class_entry(const GenClass &k) {
@@ -79,7 +86,8 @@ namespace rosetta::api {
                             field("expose", exposed_of(k)) +
                             ", \"bases\": " + string_array(k.bases) + ", " +
                             flag("abstract", k.is_abstract) + ", " + flag("final", k.is_final) +
-                            ", " + flag("default_constructible", k.is_default_constructible);
+                            ", " + flag("default_constructible", k.is_default_constructible) +
+                            opt("doc", k.brief);
 
             s += ",\n     \"constructors\": [";
             for (std::size_t i = 0; i < k.ctors.size(); ++i) {
@@ -118,7 +126,8 @@ namespace rosetta::api {
         inline std::string function_entry(const GenFunction &f) {
             return "    {" + field("name", f.name) + ", " + field("qualified", f.qualified) +
                    ", " + field("returns", f.ret.spelling) +
-                   ", \"params\": " + params(f.params, {}) + "}";
+                   ", \"params\": " + params(f.params, {}) + opt("doc", f.doc) +
+                   opt("returns_doc", f.returns) + "}";
         }
 
     } // namespace api_detail

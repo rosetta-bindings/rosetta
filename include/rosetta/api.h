@@ -51,6 +51,12 @@ namespace rosetta::api {
      *
      * `default` is present only when the parameter has one; its value is the
      * default's source text when rosetta captured it, else "".
+     *
+     * Documentation rides along as optional keys, present only when there is
+     * some: "doc" on a class (its brief), field, method, parameter and function,
+     * and "returns_doc" (the `@return` text) on a method and function. They are
+     * for readers of the snapshot (`rosetta_gen --agents`); --api-diff ignores
+     * them, so rewording a comment is never an API change.
      */
     std::string to_json(const std::vector<GenClass> &classes, const std::vector<GenEnum> &enums,
                         const std::vector<GenFunction> &functions, const std::string &version);

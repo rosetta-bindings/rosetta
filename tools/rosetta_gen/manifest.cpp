@@ -562,8 +562,9 @@ Manifest load(const fs::path &manifest_path) {
 
     // `module_name` is optional too; the default binding module name when a
     // target gives no `name`. Falls back to `generator_name`.
-    const std::string module_name =
+    m.module_name =
         j.contains("module_name") ? j.at("module_name").get<std::string>() : m.generator_name;
+    const std::string &module_name = m.module_name;
 
     // A target is either a bare string ("node") — using module_name — or an
     // object { "lang": ..., "name": ..., "link_options": [...] } overriding
@@ -1815,6 +1816,39 @@ Manifest load(const fs::path &manifest_path) {
                                              "\" — rename one with \"expose\"");
                 }
             }
+        }
+    }
+
+    // "agents": true, or an object (see AgentsSpec). Unknown keys are refused —
+    // a misspelt "allow_mcp_tool" must not silently leave the default in place.
+    if (j.contains("agents")) {
+        const auto &a = j.at("agents");
+        if (a.is_boolean()) {
+            m.agents.enabled = a.get<bool>();
+        } else if (a.is_object()) {
+            m.agents.enabled = true;
+            for (const auto &[k, v] : a.items()) {
+                if (k.rfind("//", 0) == 0) {
+                    continue; // comment key
+                }
+                if (k == "out_dir") {
+                    const std::string d = v.get<std::string>();
+                    if (d.empty()) {
+                        throw std::runtime_error("\"agents\".\"out_dir\" must not be empty");
+                    }
+                    m.agents.out_dir = fs::weakly_canonical(base / fs::path(d)).string();
+                } else if (k == "claude" || k == "allow_mcp_tools") {
+                    if (!v.is_boolean()) {
+                        throw std::runtime_error("\"agents\".\"" + k + "\" must be true or false");
+                    }
+                    (k == "claude" ? m.agents.claude : m.agents.allow_mcp_tools) = v.get<bool>();
+                } else {
+                    throw std::runtime_error("unknown \"agents\" key \"" + k +
+                                             "\" — known: out_dir, claude, allow_mcp_tools");
+                }
+            }
+        } else {
+            throw std::runtime_error("\"agents\" must be true, false or an object");
         }
     }
 

@@ -20,6 +20,9 @@
 \usepackage[english]{babel}
 \usepackage{lmodern}
 \usepackage{microtype}
+% Typewriter text is command lines and code: `--build` must stay two hyphens,
+% not collapse into an en dash.
+\DisableLigatures[-]{encoding = T1, family = tt*}
 \usepackage[margin=2.7cm,headheight=14pt]{geometry}
 \usepackage{booktabs}
 \usepackage{longtable}
@@ -120,6 +123,7 @@
   breakatwhitespace=true,
   columns=fullflexible,
   keepspaces=true,
+  upquote=true,
   captionpos=b,
   aboveskip=\medskipamount,
   belowskip=\medskipamount,
