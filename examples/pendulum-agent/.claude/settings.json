@@ -1,0 +1,12 @@
+{
+  "autoMemoryEnabled": false,
+  "permissions": {
+    "deny": [
+      "Read(./manifest.json)",
+      "Read(./bindings/**)",
+      "Read(./gen/**)",
+      "Read(../pendulum/**)",
+      "Read(../../include/**)"
+    ]
+  }
+}

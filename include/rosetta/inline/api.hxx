@@ -28,6 +28,23 @@ namespace rosetta::api {
             return text.empty() ? std::string() : ", " + field(key, text);
         }
 
+        // `, "annotations": {"unit": "deg", ...}` — the annotation-carried
+        // facts beyond range / choices / readonly (gen_detail::ann_facts, the
+        // list the markdown / html references show), or nothing when there are
+        // none. Reflection reads them in the driver; writing them here is what
+        // lets the reflection-free `rosetta_gen --agents` show them too.
+        inline std::string facts(const std::vector<std::any> &anns) {
+            const auto f = gen_detail::ann_facts(anns);
+            if (f.empty()) {
+                return {};
+            }
+            std::string s = ", \"annotations\": {";
+            for (std::size_t i = 0; i < f.size(); ++i) {
+                s += (i ? ", " : "") + field(f[i].first.c_str(), f[i].second);
+            }
+            return s + "}";
+        }
+
         inline std::string string_array(const std::vector<std::string> &v) {
             std::string s = "[";
             for (std::size_t i = 0; i < v.size(); ++i) {
@@ -65,7 +82,7 @@ namespace rosetta::api {
                    flag("static", m.is_static) + ", " + flag("const", m.is_const) + ", " +
                    flag("virtual", m.is_virtual) + ", " + flag("pure", m.is_pure) + ", " +
                    flag("extension", m.is_extension) + opt("doc", m.doc) +
-                   opt("returns_doc", m.returns) + "}";
+                   opt("returns_doc", m.returns) + facts(m.annotations) + "}";
         }
 
         inline std::string field_entry(const GenField &f) {
@@ -78,7 +95,7 @@ namespace rosetta::api {
             if (!f.choices.empty()) {
                 s += ", \"choices\": " + string_array(f.choices);
             }
-            return s + opt("doc", f.doc) + "}";
+            return s + opt("doc", f.doc) + facts(f.annotations) + "}";
         }
 
         inline std::string class_entry(const GenClass &k) {
@@ -87,7 +104,7 @@ namespace rosetta::api {
                             ", \"bases\": " + string_array(k.bases) + ", " +
                             flag("abstract", k.is_abstract) + ", " + flag("final", k.is_final) +
                             ", " + flag("default_constructible", k.is_default_constructible) +
-                            opt("doc", k.brief);
+                            opt("doc", k.brief) + facts(k.annotations);
 
             s += ",\n     \"constructors\": [";
             for (std::size_t i = 0; i < k.ctors.size(); ++i) {

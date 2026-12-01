@@ -19,8 +19,8 @@ carries --- \code{doc} annotations, \code{///} comments, parameter names
 (Chapter~\ref{ch:documentation}) --- and stays inside the constraints rosetta
 already enforces: \code{range}, \code{readonly}, overload resolution. And
 when the agent is to \emph{write code} against the library rather than run
-it, rosetta writes the context files it reads for that --- \code{AGENTS.md},
-\code{CLAUDE.md}, a skill with the full reference
+it, the \lang{agents} target writes the context files it reads for that ---
+\code{AGENTS.md}, \code{CLAUDE.md}, a skill with the full reference
 (Section~\ref{sec:agent-context}).
 
 \section{What an agent needs, and where it comes from}
@@ -943,33 +943,81 @@ C++ headers --- which members a given binding could not bind. Coding agents pick
 this up from \emph{context files} at the root of a project: \code{AGENTS.md} for
 most of them, \code{CLAUDE.md} and the \code{.claude/} folder for Claude Code.
 
-After a generation rosetta already knows all of it, so it writes those files
-too, and rewrites them on every run so they never drift from the API. Ask for
-them in the manifest, and \code{--build} writes them once the bindings are
-generated:
+A generation already knows all of it, so the \lang{agents} target writes those
+files like any other target writes its project, and rewrites them on every run
+so they never drift from the API. This section follows one example from
+manifest to finished script: \code{examples/pendulum-agent}, where an agent
+that has never seen the pendulum writes Python against it from the generated
+context alone.
+
+\subsection*{The manifest: a wheel and its context}
+
+The pendulum is the one of Section~\ref{sec:mcp-header}; its header and
+annotations stay in \code{../pendulum}. Two targets, nothing else:
 
 \begin{lstlisting}[style=json]
-"agents": { "out_dir": "." }
+{
+  "user_include": "../pendulum",
+  "rosetta_include": "../../include",
+  "module_name": "pendulum",
+  "version": "1.0.0",
+  "targets": [
+    { "lang": "nanobind", "name": "pendulum", "wheel": true, "wheel_dir": "./dist" },
+    { "lang": "agents",   "name": "pendulum", "out_dir": "." }
+  ],
+  "classes": [
+    { "name": "lab::Pendulum", "header": "pendulum.h",
+      "annotations": "../pendulum/Pendulum.ann.json" }
+  ]
+}
 \end{lstlisting}
 
-\noindent or run the step alone, after any generation:
+\lang{nanobind} compiles the module and, with \field{wheel}, packages it into
+\code{dist/} (Section~\ref{sec:wheels}). \lang{agents} has nothing to compile;
+its \field{out\_dir} is where its files go. Without one they would land in
+\code{bindings/agents/}, like any target's tree; \code{"."} puts them next to
+the manifest, which is where an agent started in this folder looks.
+
+\subsection*{Generating}
 
 \begin{lstlisting}[style=sh]
-rosetta_gen --agents manifest.json                  # into bindings/agents/
-rosetta_gen --agents manifest.json --out .          # into the project root
+cd examples/pendulum-agent
+./run.sh
 \end{lstlisting}
 
-\subsection*{What is written}
+\code{run.sh} is three steps:
+
+\begin{lstlisting}[style=sh]
+rosetta_gen --build manifest.json                  # generate, build, package
+python3 -m venv .venv                              # a Python for the agent
+.venv/bin/python -m pip install --force-reinstall dist/pendulum-*.whl
+\end{lstlisting}
+
+The first one ends with
 
 \begin{lstlisting}[style=plain]
-AGENTS.md                              read by most coding agents
-CLAUDE.md                              "@AGENTS.md" + Claude Code notes
-.claude/skills/<lib>-api/SKILL.md      the API reference, as a skill ...
-.claude/skills/<lib>-api/reference.md  ... whose body loads only on demand
-.claude/rules/<lib>-<lang>.md          one per binding language, path-scoped
-.mcp.json                              the mcp target's server, if any
-.claude/settings.json                  only with "allow_mcp_tools": true
+== summary
+   nanobind             OK (wheel)
+   agents               OK (nothing to compile)
 \end{lstlisting}
+
+\noindent and leaves, next to the manifest:
+
+\begin{lstlisting}[style=plain]
+dist/pendulum-1.0.0-cp312-abi3-macosx_15_0_arm64.whl   the module, packaged
+AGENTS.md                               read by most coding agents
+CLAUDE.md                               "@AGENTS.md" + Claude Code notes
+.claude/skills/pendulum-api/SKILL.md    the API reference, as a skill ...
+.claude/skills/pendulum-api/reference.md  ... whose body loads only on demand
+.claude/rules/pendulum-nanobind.md      how to install and import it, *.py only
+\end{lstlisting}
+
+\noindent With an \lang{mcp} target there would also be a \code{.mcp.json}
+(see ``Running the library, too'' below). After changing the header, the
+annotations or the manifest, run \code{./run.sh} again: everything above is
+rewritten.
+
+\subsection*{What the agent reads, and when}
 
 The split follows \emph{when} an agent reads each file. What is read at the
 start of every session costs context on every task, so it stays short; the
@@ -985,81 +1033,193 @@ rest waits until a task needs it.
   what the library is, the ground rules, how to regenerate, the bindings
   table, one line per class, what each target could not bind \\
 \addlinespace
-skill \code{<lib>-api} & when a task needs it &
+skill \code{pendulum-api} & when a task needs it &
   constructors, fields with their \code{range} / \code{choices} /
-  \code{readonly}, methods with parameter and return docs, enums, functions \\
+  \code{readonly} and unit, methods with parameter and return docs and their
+  annotations, enums, functions \\
 \addlinespace
-rule \code{<lib>-<lang>} & when files of that language are touched &
-  how to load and call that binding, and what it skipped \\
-\addlinespace
-\code{.mcp.json} & at start, after approval &
-  the server of this chapter, so the agent can also run the library \\
+rule \code{pendulum-nanobind} & when a \code{.py} file is touched, and named
+  in \code{CLAUDE.md} &
+  how to install and import the binding, and what it skipped \\
 \bottomrule
 \end{tabular}
 \end{center}
 
 Claude Code reads \code{CLAUDE.md}, not \code{AGENTS.md}; the generated
 \code{CLAUDE.md} imports the other with an \code{@AGENTS.md} line, so both
-kinds of agent read one text. A skill's \emph{description} is always visible to
-the agent but its body is not, so a library of three hundred classes costs
-nothing up front. A rule carries \code{paths:} frontmatter --- \code{**/*.py}
-for \lang{python} and \lang{nanobind}, \code{**/*.lua} for \lang{lua}, and so
-on --- and enters the context only while the agent works on such a file.
-Documentation and schema targets (\lang{markdown}, \lang{html},
-\lang{openapi}, \ldots) get no rule: no source file of theirs imports anything.
-
-\subsection*{What the pendulum gets}
-
-For the documented pendulum of Section~\ref{sec:mcp-header}, the always-loaded
-part ends with one line for its one class:
+kinds of agent read one text. Its own part is two lines:
 
 \begin{lstlisting}[style=plain]
-## API at a glance
+@AGENTS.md
 
-1 class, 0 enums, 0 free functions. Signatures and full documentation:
-`.claude/skills/pendulum-api/reference.md`.
+## Claude Code
 
-### Classes
-
-- **`Pendulum`** (`lab::Pendulum`) -- A simple pendulum, integrated with a
-  fixed time step.
+- The full API reference is the `pendulum-api` skill. Consult it before
+  writing or reviewing code that calls `pendulum`, instead of guessing
+  signatures.
+- Before writing Python code (the nanobind binding), read
+  `.claude/rules/pendulum-nanobind.md`: how to install and import the
+  binding, and what it lacks.
 \end{lstlisting}
 
-\noindent and the skill's reference has the detail, with the constraints the
-bindings enforce:
+The second line names the rule by the language a user asks for --- nobody asks
+for ``nanobind code'' --- and names it at all because a rule's \code{paths:}
+frontmatter (\code{**/*.py}) loads it only once such a file is in play, which
+can be too late for the first file written. Among the ground rules
+\code{AGENTS.md} imports is the one this example depends on:
 
 \begin{lstlisting}[style=plain]
-| `length` | `double`         | range 0.1..10      | Length of the rod |
-| `time`   | `double`         | readonly           | Simulated time so far |
-| `trace`  | `vector<double>` | readonly           | Recorded angles, one every 0.05 s |
+- To write code that USES the library, this context is the complete reference:
+  the API, how to load each binding and what each one lacks. Do not read the
+  C++ headers or the generated binding sources to learn the API.
+\end{lstlisting}
+
+The rule tells the agent how to get the module. Because the target builds a
+wheel, that is an install, not ``run from the build folder'':
+
+\begin{lstlisting}[style=plain]
+# pendulum from Python (nanobind)
+...
+## Install
+
+The module ships as a wheel, built into `dist/` by `rosetta_gen --build
+manifest.json --only nanobind`. Install it into the Python you run scripts with:
+
+    python3 -m pip install --force-reinstall dist/pendulum-*.whl
+
+Then `import pendulum` works from any directory.
+\end{lstlisting}
+
+\noindent and the skill's reference holds the API, with the constraints the
+binding enforces and every other annotation of Chapter~\ref{ch:annotations}:
+
+\begin{lstlisting}[style=plain]
+| `length` | `double`      | range 0.1..10, unit: m            | Length of the rod |
+| `name`   | `std::string` | length: 1..32, pattern: [A-Za-z]... | A label for this pendulum |
+| `time`   | `double`      | readonly, unit: s                 | Simulated time so far |
 
 - `simulate(double seconds, double dt = 0.001) -> double` -- Advance the simulation.
   - `seconds` -- how long to simulate
   - `dt` -- the time step, in seconds
   - returns: the angle at the end, in degrees
+  - *unit: deg*
+  - *requires: dt < period() / 20 -- time step too coarse for this rod: ...*
+- `oldPeriod() const -> double` -- The period, under its old name.
+  - *deprecated: use period()*
 \end{lstlisting}
 
-\noindent The \lang{nanobind} rule opens with its scope and then carries the
-binding's own \emph{Use} instructions, taken from its README:
+A skill's \emph{description} is always visible to the agent but its body is
+not, so a library of three hundred classes costs nothing up front.
+
+\subsection*{Keeping the agent on the context}
+
+The ground rule asks; a project setting enforces. The example commits one
+hand-written file next to the generated ones, \code{.claude/settings.json}:
+
+\begin{lstlisting}[style=json]
+{
+  "autoMemoryEnabled": false,
+  "permissions": {
+    "deny": [
+      "Read(./manifest.json)",
+      "Read(./bindings/**)",
+      "Read(./gen/**)",
+      "Read(../pendulum/**)",
+      "Read(../../include/**)"
+    ]
+  }
+}
+\end{lstlisting}
+
+The deny rules keep Claude Code's file tools --- and Bash commands that name
+one of those files --- out of the header, the annotations, the generated
+binding sources and rosetta itself. \code{autoMemoryEnabled} is off because
+auto memory belongs to the git repository, here all of rosetta, and would
+bring its notes into the session. The \lang{agents} target never writes this
+file: what an agent may read is your decision, not the generator's.
+
+\subsection*{Running Claude}
+
+Start the agent in the example's folder, with the wheel's Python first on
+\code{PATH}:
+
+\begin{lstlisting}[style=sh]
+source .venv/bin/activate
+claude
+\end{lstlisting}
+
+To leave your user-level settings, skills and \code{\textasciitilde/.claude/CLAUDE.md} out
+as well, start it with \code{claude --setting-sources project}.
+
+\subsection*{What to write to Claude}
+
+Ask for \emph{code that does something}, in the terms of the problem; do not
+describe the API, since finding it is the point. For instance:
+
+\begin{quote}
+\itshape Write \code{period\_vs\_angle.py}: for release angles 5, 15, \ldots,
+85 degrees, measure the real period of the pendulum by simulation and print it
+next to the small-angle \code{period()}. Run it and show me the output.
+\end{quote}
+
+\noindent Others in the same spirit:
+
+\begin{itemize}
+  \item \emph{Write a script that finds the damping for which the amplitude
+    halves in 20 seconds, starting from 30 degrees.}
+  \item \emph{Plot the angle over 10~s for both integrators and save it as a
+    PNG.}
+  \item \emph{Write a small command-line tool that takes a target period and
+    prints the rod length that gives it, checked by simulation.}
+\end{itemize}
+
+\noindent None of them names a class, a field or a method. The agent finds
+\code{Pendulum}, \code{angle}, \code{recordTrace}, \code{trace},
+\code{simulate} and \code{period} in the skill, and learns from the same place
+that \code{angle} stays within $\pm 90$ and that \code{dt} must stay under
+\code{period()/20}.
+
+\subsection*{What happens}
+
+The first prompt above, run headless so every tool call is logged
+(\code{claude -p "<the prompt>" --output-format stream-json --verbose}), made
+these calls and no others:
 
 \begin{lstlisting}[style=plain]
----
-paths:
-  - "**/*.py"
-  - "**/*.pyi"
-  - "**/*.ipynb"
----
-# pendulum from nanobind
-
-The nanobind binding of `pendulum` is the module `pendulum`, generated into
-`bindings/nanobind/` (build it with `rosetta_gen --build manifest.json
---only nanobind`). ...
+Skill  pendulum-api                                   the skill's SKILL.md
+Read   .claude/rules/pendulum-nanobind.md             how to install / import
+Read   .claude/skills/pendulum-api/reference.md       the API
+Bash   python3 -c "import pendulum; ..."              is the wheel installed?
+Write  period_vs_angle.py
+Bash   python3 period_vs_angle.py
 \end{lstlisting}
 
-\subsection*{Where the content comes from}
+\noindent It never opened the header, the annotations or a binding source. Its
+script releases a frictionless, symplectic pendulum (\code{damping = 0},
+\code{integrator = "symplectic"}, both from the reference), records the trace,
+and times the zero crossings:
 
-Nothing is written by hand and nothing is re-derived: every line comes from a
-file the generation has just produced.
+\begin{lstlisting}[style=plain]
+ angle (deg)   measured T (s)  small-angle T (s)   diff (%)
+           5          2.00702          2.00607     0.048%
+          25          2.03020          2.00607     1.203%
+          45          2.08626          2.00607     3.997%
+          65          2.18044          2.00607     8.692%
+          85          2.32281          2.00607    15.789%
+\end{lstlisting}
+
+\noindent The same numbers the MCP agent found in Section~\ref{sec:mcp-chats}
+--- 2.00702~s at 5 degrees --- reached this time by a script written from the
+generated context, without a server.
+
+\subsection*{A backend that describes the other backends}
+
+Every other backend describes one target. This one describes all of them: which
+targets exist and where they live, how each is loaded or installed, what each
+failed to bind. So \code{generate()} runs it \emph{last}, after the others have
+written their READMEs and reported their skips to the coverage log, and hands
+it the full target list. Everything else it reads is the IR every backend reads
+--- documentation and annotations included.
 
 \begin{center}
 \small
@@ -1067,59 +1227,57 @@ file the generation has just produced.
 \toprule
 \textbf{Source} & \textbf{Gives} \\
 \midrule
-\code{api.json} (Section~\ref{sec:api-diff}) & classes, members, signatures,
-  ranges, and the documentation, carried in optional \code{doc} /
-  \code{returns\_doc} keys that \code{--api-diff} ignores \\
+the IR & classes, members, signatures, ranges, the documentation
+  (Chapter~\ref{ch:documentation}) and every other annotation
+  (Chapter~\ref{ch:annotations}): unit, pattern, \code{requires},
+  \code{deprecated}, \code{destructive}, \ldots \\
 \addlinespace
-\code{coverage.json} (Chapter~\ref{ch:coverage}) & per target, the members it
-  skipped and why \\
+the coverage log (Chapter~\ref{ch:coverage}) & per target, the members it
+  skipped and why --- what \code{coverage.json} is written from \\
 \addlinespace
 \code{bindings/<lang>/README.md} & how to load and call that binding \\
 \addlinespace
-the manifest & the targets, their module names and folders, the MCP server \\
+the target list & the targets, their module names and folders, the wheel
+  directory, the MCP server \\
 \bottomrule
 \end{tabular}
 \end{center}
 
-The coverage part matters most. An agent that reads the C++ header of a class
-with a \code{std::function} method will happily call it from Julia; the
-generated \code{AGENTS.md} lists that method under ``Not bound everywhere'',
-and the Julia rule repeats it, with the reason the backend gave.
+The coverage part matters with several targets. An agent that reads the C++
+header of a class with a \code{std::function} method will happily call it from
+Julia; the generated \code{AGENTS.md} lists that method under ``Not bound
+everywhere'', and the Julia rule repeats it, with the reason the backend gave.
+Each language binding gets its own rule --- \code{**/*.lua} for \lang{lua},
+\code{**/*.ts} for \lang{typescript}, and so on; documentation and schema
+targets (\lang{markdown}, \lang{html}, \lang{openapi}, \ldots) get none.
 
 \subsection*{Running the library, too}
 
-With an \lang{mcp} target, \code{.mcp.json} registers its server at the path
-its build produces (\code{bindings/mcp/build/<name>}, or the target's
-\code{out\_dir}), and \code{CLAUDE.md} tells the agent to check real values
-with it before committing code that depends on them. The two halves of this
-chapter then meet: the agent reads the reference to write the script, and runs
-the library to check what the script will see.
-
-Claude Code asks once before it starts a server declared by a project.
-\code{"allow\_mcp\_tools": true} pre-approves the server and its tools in
-\code{.claude/settings.json}; that is a decision about what an agent may do on
-your machine, so it is never the default.
+With an \lang{mcp} target, as in \code{examples/pendulum}, the target also
+writes \code{.mcp.json}, registering the server at the path its build produces
+(\code{bindings/mcp/build/<name>}, or that target's \code{out\_dir}), and
+\code{CLAUDE.md} tells the agent to check real values with it before committing
+code that depends on them. The two halves of this chapter then meet: the agent
+reads the reference to write the script, and runs the library to check what
+the script will see. Claude Code asks once before it starts a server declared
+by a project; the target never pre-approves a tool.
 
 \subsection*{Re-running over your own files}
 
 \begin{itemize}
-  \item A Markdown file without the \code{Generated by rosetta\_gen --agents}
-    stamp is \textbf{never overwritten}. A hand-written \code{CLAUDE.md} is
+  \item A Markdown file without rosetta's \code{Generated by} stamp is
+    \textbf{never overwritten}. A hand-written \code{CLAUDE.md} is
     left alone, with a note to add an \code{@AGENTS.md} line to it.
-  \item \code{.mcp.json} and \code{.claude/settings.json} are
-    \textbf{merged}: your other servers and permissions stay, and a second run
-    changes nothing.
-  \item \code{"claude": false} writes \code{AGENTS.md} alone.
+  \item \code{.mcp.json} is \textbf{merged}: your other servers stay, and a
+    second run changes nothing. A file that is not valid JSON is left alone.
   \item The command in \code{.mcp.json} is an absolute path on the machine
     that generated it. If you commit the file, regenerate it on each machine.
-  \item Annotations that \code{api.json} does not carry --- units,
-    \code{pattern}, examples --- are in each backend's README and in the
-    \lang{markdown} target's reference, not in the skill.
 \end{itemize}
 
 \begin{note}
-The keys of \field{agents} are in Appendix~\ref{app:manifest}; the design
-note is \code{docs/AGENT\_CONTEXT.md}.
+Everything the target writes is regenerated and git-ignored in both examples;
+only \code{pendulum-agent}'s \code{.claude/settings.json} is committed. The
+design note is \code{docs/AGENT\_CONTEXT.md}.
 \end{note}
 
 \section{Limits}

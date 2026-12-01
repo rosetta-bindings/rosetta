@@ -1,0 +1,21 @@
+{
+    "//1": "The pendulum of ../pendulum, for an agent that writes Python against it.",
+    "//2": "Two targets: a nanobind wheel, and the agent context that describes it.",
+    "//3": "The sources stay in ../pendulum; .claude/settings.json keeps the agent out of them.",
+
+    "user_include": "../pendulum",
+    "rosetta_include": "../../include",
+    "generator_name": "pendulum_agent_gen",
+    "module_name": "pendulum",
+    "version": "1.0.0",
+
+    "targets": [
+        { "lang": "nanobind", "name": "pendulum", "wheel": true, "wheel_dir": "./dist" },
+        { "lang": "agents",   "name": "pendulum", "out_dir": "." }
+    ],
+
+    "classes": [
+        { "name": "lab::Pendulum", "header": "pendulum.h",
+          "annotations": "../pendulum/Pendulum.ann.json" }
+    ]
+}

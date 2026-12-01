@@ -180,6 +180,13 @@ namespace rosetta {
         std::vector<std::filesystem::path> user_include;
         std::vector<UserLib>               user_libs;
         std::string                        exceptions;
+
+        // Packaging intent (manifest target "wheel" / "wheel_dir"; python /
+        // nanobind). --build runs make_wheel.py itself; in the driver only the
+        // "agents" backend reads these, to tell an agent where the wheel lands
+        // and how to install it. wheel_dir is absolute; "" ⇒ <out>/<lang>/dist.
+        bool        wheel = false;
+        std::string wheel_dir;
     };
 
     /**
@@ -1018,6 +1025,11 @@ namespace rosetta {
         // (one file up to 30 classes, else ~25 classes per part). Honoured by
         // python, wasm and julia; the other backends always emit one file.
         std::size_t binding_shards = 0;
+
+        // The manifest this driver was generated from (absolute; rosetta_gen
+        // fills it in). Only the "agents" backend uses it, to spell the
+        // regenerate commands. Empty for a hand-written driver.
+        std::string manifest;
     };
 
     /**
@@ -1104,6 +1116,15 @@ namespace rosetta {
         // GenerateOptions::binding_shards, for the backends that split their
         // registrations across several source files (see class_slices()).
         std::size_t binding_shards = 0;
+
+        // Every target of this generation, and the manifest it came from
+        // (GenerateOptions::manifest, "" for a hand-written driver). Only the
+        // "agents" backend reads them: it describes the OTHER targets — their
+        // folders, how to load them, what each one skipped — so generate()
+        // runs it after all of them and fills these in. Null / empty for every
+        // other backend.
+        const std::vector<TargetSpec> *targets = nullptr;
+        std::string                    manifest;
     };
 
     /**

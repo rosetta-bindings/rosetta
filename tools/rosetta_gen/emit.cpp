@@ -285,6 +285,10 @@ static std::string render_project_gen_cpp(const Manifest &m) {
     if (m.binding_shards > 0) {
         out << "    opt.binding_shards  = " << m.binding_shards << ";\n";
     }
+    // The manifest itself, for the "agents" target's regenerate commands.
+    if (!m.path.empty()) {
+        out << "    opt.manifest        = " << str_lit(m.path.generic_string()) << ";\n";
+    }
     // External libraries to link the bindings against (manifest "user_lib"),
     // in link order. Only the stock *-expanded backends consume these (see
     // GenerateOptions).
@@ -397,6 +401,11 @@ static std::string render_project_gen_cpp(const Manifest &m) {
             out << "}";
         }
         field("exceptions", t.exceptions);
+        // A wheel_dir alone asks for a wheel, as it does for --build.
+        if (t.wheel || !t.wheel_dir.empty()) {
+            out << ", .wheel = true";
+        }
+        field("wheel_dir", t.wheel_dir);
         out << "},\n";
     }
     out << "    };\n";

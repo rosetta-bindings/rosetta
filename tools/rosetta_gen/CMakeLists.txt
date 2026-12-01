@@ -39,7 +39,6 @@ add_executable(rosetta_gen
     init.cpp        # --init (example manifest + heuristic source scan)
     build.cpp       # --build (the whole pipeline in one command)
     clean.cpp       # --clean
-    agents.cpp      # --agents (AGENTS.md / CLAUDE.md / skill / rules)
     apidiff.cpp     # --api-diff (compare two api.json snapshots)
     util.cpp)       # file I/O + portable command running
 target_include_directories(rosetta_gen PRIVATE ${json_SOURCE_DIR}/include)

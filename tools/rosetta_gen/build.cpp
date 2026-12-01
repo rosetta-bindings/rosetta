@@ -12,7 +12,6 @@
 // the rest.
 // ---------------------------------------------------------------------------
 
-#include "agents.h"
 #include "build.h"
 #include "emit.h"
 #include "manifest.h"
@@ -168,16 +167,6 @@ static int run_build(const BuildOptions &opt) {
         return 1;
     }
 
-    // 2b. agent context (AGENTS.md / CLAUDE.md / ...), when the manifest asks.
-    // Needs only what generation wrote, so a failing backend build below does
-    // not stop it.
-    if (m.agents.enabled) {
-        std::fprintf(stderr, "== writing agent context\n");
-        if (write_agent_context(m, opt.manifest, bindings_dir) != 0) {
-            return 1;
-        }
-    }
-
     // 3. build each declared backend.
     std::vector<std::pair<std::string, std::string>> results; // backend -> verdict
     bool failed = false;
@@ -241,6 +230,12 @@ static int run_build(const BuildOptions &opt) {
         }
         if (contains(opt.skip, lang)) {
             record(lang, "SKIPPED (--skip)");
+            continue;
+        }
+        // The generator wrote the agent context (often into the project root,
+        // its "out_dir", rather than bindings/agents): nothing to build.
+        if (lang == "agents") {
+            record(lang, "OK (nothing to compile)");
             continue;
         }
         const fs::path dir = bindings_dir / lang;

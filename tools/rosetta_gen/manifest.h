@@ -470,29 +470,11 @@ struct TargetEntry {
     std::string               exceptions;
 };
 
-// Optional "agents": the context files a coding agent reads about the bound
-// library — AGENTS.md, CLAUDE.md, a Claude Code skill holding the full API
-// reference, path-scoped rules per binding language, and .mcp.json when an
-// "mcp" target exists. Written by `rosetta_gen --agents` (and by --build after
-// generation) from the bindings dir's api.json / coverage.json. Shapes:
-//   "agents": true
-//   "agents": { "out_dir": ".",              // where the files go (default:
-//                                            //   <bindings dir>/agents)
-//               "claude": true,              // CLAUDE.md + .claude/ (default true)
-//               "allow_mcp_tools": false }   // also pre-approve the MCP server's
-//                                            //   tools in .claude/settings.json
-struct AgentsSpec {
-    bool        enabled = false;
-    std::string out_dir; // absolute; "" ⇒ <bindings dir>/agents
-    bool        claude          = true;
-    bool        allow_mcp_tools = false;
-};
-
 struct Manifest {
+    fs::path                   path;            // the manifest file itself (absolute)
     std::vector<fs::path>      user_include;    // one or more, absolute
     fs::path                   rosetta_include; // absolute
     std::string                generator_name;  // driver tool / CMake target name
-    std::string                module_name;     // default binding module name (falls back to generator_name)
     std::vector<TargetEntry>   targets;         // backends + per-backend module name
     std::vector<ClassEntry>    classes;
     std::vector<FunctionEntry> functions; // free functions to expose
@@ -586,8 +568,6 @@ struct Manifest {
     // with a caster binds it natively and one without skips the member instead
     // of emitting a call that throws. See include/rosetta/interop.h.
     std::vector<std::string>   interop;
-
-    AgentsSpec agents; // "agents" (see AgentsSpec)
 
     // CMake target / binary basename.
     std::string target() const { return generator_name; }

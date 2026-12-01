@@ -39,10 +39,10 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/binding others-ParaView%20%7C%20Json%20%7C%20Html%20%7C%20REST%20%7C%20OpenAPI%20%7C%20Markdown%20%7C%20MCP-green.svg" alt="Bindings">
+  <img src="https://img.shields.io/badge/binding others-ParaView%20%7C%20Json%20%7C%20Html%20%7C%20REST%20%7C%20OpenAPI%20%7C%20Markdown%20%7C%20MCP%20%7C%20Agents-green.svg" alt="Bindings">
 </p>
 
-A C++26 reflection playground with **20 generator backends** — Python (pybind11 / nanobind), Node, WebAssembly, Qt, QML, Dear ImGui, REST, Julia, Lua, OpenAPI, JSON, TypeScript, C#, Java, Markdown, HTML, ParaView, a runtime object model, an MCP server for LLM agents... bindings for **your existing classes — without modifying them**. Point rosetta at a header via a small [manifest.json](./docs/MANIFEST.md), run one tool, get per-language binding projects out.
+A C++26 reflection playground with **21 generator backends** — Python (pybind11 / nanobind), Node, WebAssembly, Qt, QML, Dear ImGui, REST, Julia, Lua, OpenAPI, JSON, TypeScript, C#, Java, Markdown, HTML, ParaView, a runtime object model, an MCP server for LLM agents, the context files coding agents read (`AGENTS.md`, `CLAUDE.md`)... bindings for **your existing classes — without modifying them**. Point rosetta at a header via a small [manifest.json](./docs/MANIFEST.md), run one tool, get per-language binding projects out.
 
 > **Your target compiler doesn't support reflection?** Generate the expanded binding once on a Linux or macOS host with a C++26 / P2996 compiler — e.g. the [Bloomberg `clang-p2996`](https://github.com/bloomberg/clang-p2996) fork — then ship and build the generated sources anywhere with an off-the-shelf toolchain (plain Clang / GCC / MSVC, or an off-the-shelf emsdk for WebAssembly). No reflection is needed on the target (see **Reflection-free by construction** below).
 
@@ -72,6 +72,7 @@ Everything below is discovered by **reflection** from your unmodified headers �
 - **The documentation your library already has** — `///` and `/** @param … @return … */` blocks are read out of the headers and become Python docstrings, TSDoc, Javadoc, C# XML docs and OpenAPI descriptions. Nothing to write, nothing to annotate; turn it off with `"doc_comments": false`.
 - **Signals** — a public `Signal<A...>` member (Qt-style, boost.signals2, sigc++) binds as `button.onClicked(fn)` once the template is declared in the manifest ([`signals`](docs/MANIFEST.md#signals-signals); wasm, node, typescript).
 - **Callbacks (`std::function` parameters)** — pass a Python, JavaScript or Lua function where C++ takes a `std::function` (python, nanobind, node, wasm, lua, dynamic, mcp). Node, WebAssembly and Lua bind one only when every type in its signature converts. Over MCP, an agent's plain tool call passes `{"$record": true}` and gets each call's arguments back with the result, and `run_script` / `run_python` take a real function. Julia, C#, Java and REST skip callbacks for now.
+- **Context for coding agents**: the `agents` target writes `AGENTS.md`, a `CLAUDE.md` importing it, a Claude Code skill holding the full API reference (signatures, docs, ranges, units, preconditions, deprecations), one rule per binding language saying how to load it and what it skipped, and `.mcp.json` when there is an `mcp` target. It is rewritten on every generation, so an agent writing Python or Lua against your library never works from a stale API ([details](docs/AGENT_CONTEXT.md)).
 - Members a backend can't marshal (e.g. a raw pointer, or a callback on a target without callback support) are **skipped**, not fatal.
 
 **Opt-in annotations** (enrich without intruding — see the [annotation reference](docs/ANNOTATIONS.md))
@@ -122,6 +123,7 @@ In a manifest-driven build you don't write that by hand: add an `"annotations": 
 | 18  | **ParaView**  — Server Manager XML for a plugin                                                                                                 |   ✅   |
 | 19  | **Dynamic**  — the IR as runtime *data*: a `MetaClass` per type + one thunk per member, queried and called by name ([details](examples/dynamic)) |   ✅   |
 | 20  | **MCP**  — a Model Context Protocol server: an LLM agent (Claude Code, Claude Desktop, …) creates, inspects and drives your C++ objects through generic tools ([design](docs/MCP.md)) |   ✅   |
+| 21  | **Agents** (`agents`) — `AGENTS.md`, `CLAUDE.md`, a Claude Code skill with the API reference, per-language rules and `.mcp.json` for coding agents ([design](docs/AGENT_CONTEXT.md)) |   ✅   |
 
 > New backends register without touching the generator, thanks to the visitor pattern — see [EXTENDING_BACKEND](docs/EXTENDING_BACKEND.md).
 > **C++26** = targets generated against the reflection toolchain.
@@ -371,7 +373,7 @@ Embind is the friendliest here because it accepts any number of `EMSCRIPTEN_BIND
 ## Examples
 
 <details>
-<summary><b>19 worked examples</b> — manifest-driven, expanded targets, the dynamic object model, trampolines, mini-moc, the three UI inspectors, hand-written references <i>(expand)</i></summary>
+<summary><b>21 worked examples</b> — manifest-driven, expanded targets, the dynamic object model, trampolines, mini-moc, the three UI inspectors, hand-written references <i>(expand)</i></summary>
 
 | Path                         | What it shows                                                                                                                                                                                                                                                           |
 | ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -381,6 +383,8 @@ Embind is the friendliest here because it accepts any number of `EMSCRIPTEN_BIND
 | `examples/geom-lib`          | Manifest-driven bindings for a small geometry library (nested types, vectors)                                                                                                                                                                                           |
 | `examples/geom-expanded`     | Reflection-free `python` / `nanobind` / `node` / `wasm` / `qt` / `qml` / `csharp` / `java` / `lua` / `julia` bindings (off-the-shelf compiler, emsdk and Qt, any Lua 5.1–5.4, CxxWrap.jl) with out-of-line annotations                                                  |
 | `examples/dynamic`           | The `dynamic` backend end to end: one set of generated metadata driving a terminal interpreter *and* a Qt viewer (3D view + property panel + console), neither naming a bound type                                                                                      |
+| `examples/pendulum`          | One documented class (`lab::Pendulum`) bound as a nanobind module, a Lua module, an MCP server, a Markdown reference and the agent context; `run.sh` drives each one |
+| `examples/pendulum-agent`    | A nanobind wheel plus the `agents` context, and a `.claude/settings.json` that keeps the agent out of the C++ sources, so Claude Code writes Python from the generated context alone ([details](docs/AGENT_CONTEXT.md)) |
 | `examples/trampoline-python` | Overriding C++ virtuals from Python — generated pybind11 trampolines from `virtual_spec`                                                                                                                                                                                |
 | `examples/trampoline-node`   | Overriding C++ virtuals from JavaScript — generated N-API trampolines from `virtual_spec`                                                                                                                                                                               |
 | `examples/moc`               | Qt-flavoured meta-object demo on `mini_moc.h` (properties + signals)                                                                                                                                                                                                    |

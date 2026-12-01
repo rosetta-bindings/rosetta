@@ -5,6 +5,7 @@
 #   ./run.sh python     # nanobind module + example_nanobind.py
 #   ./run.sh lua        # sol2 module    + example_lua.lua
 #   ./run.sh mcp        # MCP server: a scripted session, then how to connect Claude
+#   ./run.sh agents     # regenerate, which rewrites AGENTS.md / CLAUDE.md / .claude / .mcp.json
 #
 # Stage 1 needs clang-p2996; everything after it builds with a stock compiler,
 # because pendulum.h is plain C++ and its metadata lives in Pendulum.ann.json.
@@ -12,7 +13,9 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 # --- 1. generate (clang-p2996) ---
-if [ ! -f bindings/mcp/mcp_server.cpp ]; then
+# Also when the agent context is missing: the "agents" target writes it next to
+# the manifest, outside bindings/, so bindings alone do not prove it exists.
+if [ ! -f bindings/mcp/mcp_server.cpp ] || [ ! -f AGENTS.md ]; then
     echo ">> generating from manifest.json"
     ../../bin/rosetta_gen manifest.json gen
     cmake -S gen -B gen/build
@@ -47,9 +50,19 @@ for line in sys.stdin:
     echo "    \"What rod length gives a 2 second period? Verify it by simulation.\""
 }
 
+run_agents() { # the "agents" target is written by the generator itself
+    ../../bin/rosetta_gen manifest.json gen
+    cmake --build gen/build -j
+    ./generator bindings
+    echo
+    echo ">> the context a coding agent reads here (Claude Code: run \`claude\` in this folder)"
+    echo "   AGENTS.md, CLAUDE.md, .claude/skills/pendulum-api/, .claude/rules/, .mcp.json"
+}
+
 case "${1:-}" in
     python) run_python ;;
     lua)    run_lua ;;
     mcp)    run_mcp ;;
+    agents) run_agents ;;
     *)      run_python; echo; run_lua ;;
 esac

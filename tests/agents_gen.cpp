@@ -1,37 +1,36 @@
 // Copyright (c) fmaerten@gmail.com
 // License: MIT
 
-// Google Test suite for `rosetta_gen --agents` (tools/rosetta_gen/agents.cpp):
-// the AGENTS.md / CLAUDE.md / skill / rules / .mcp.json a coding agent reads
-// about a bound library, and the manifest's "agents" key that asks for them.
+// Google Test suite for the "agents" backend (backends/inline/agents.hxx): the
+// AGENTS.md / CLAUDE.md / skill / rules / .mcp.json a coding agent reads about
+// a bound library.
 //
-// Like the manifest suites, this tests the TOOL: plain C++, no reflection. The
-// inputs generation would have written (api.json, coverage.json, a backend
-// README) are built by hand, so each test states exactly what it feeds in.
+// The IR is built by hand (as generate() would erase it), the coverage log is
+// filled with note_skip() as the other backends would, and a backend README is
+// put on disk where the python target would have written it — so each test
+// states exactly what the backend is fed.
 //
 // What must hold: the always-loaded files stay a summary and send the reader
-// to the reference; what a target could NOT bind reaches both AGENTS.md and
-// that language's rule; the MCP server is registered where it will be built;
-// "claude": false leaves only AGENTS.md; tool approval is never granted unless
-// asked for; and rerunning over a user's own CLAUDE.md / .mcp.json never
-// destroys what they wrote.
+// to the reference; docs AND annotations reach the reference; what a target
+// could NOT bind reaches both AGENTS.md and that language's rule; the MCP
+// server is registered where it will be built; the "agents" target's out_dir
+// decides where the files land; and rerunning over a user's own CLAUDE.md /
+// .mcp.json never destroys what they wrote.
 
-#include <agents.h>
+#include <rosetta/generate.h>
 
 #include <filesystem>
 #include <fstream>
 #include <gtest/gtest.h>
+#include <nlohmann/json.hpp>
 #include <sstream>
-#include <manifest.h>
-#include <stdexcept>
 #include <string>
 
+namespace fs = std::filesystem;
 using nlohmann::json;
+using namespace rosetta;
 
 namespace {
-
-    json api();      // the api.json / coverage.json a generation would write,
-    json coverage(); // defined below the fixture
 
     struct Tree {
         fs::path root;
@@ -40,94 +39,105 @@ namespace {
             static int n = 0;
             root = fs::temp_directory_path() / ("rosetta_agents_" + tag + "_" + std::to_string(++n));
             fs::remove_all(root);
-            fs::create_directories(root);
-            std::ofstream(root / "Point.h") << "struct Point {};\n";
+            fs::create_directories(root / "bindings" / "python");
+            std::ofstream(root / "bindings" / "python" / "README.md")
+                << "# `geom` (python)\n\n## Build\n\ncmake ...\n\n## Use\n\n"
+                   "```sh\npython3 -c \"import geom\"\n```\n\n# Point\n\n## Fields\n";
         }
         ~Tree() {
             std::error_code ec;
             fs::remove_all(root, ec);
         }
+    };
 
-        fs::path manifest(const std::string &body) const {
-            const fs::path p = root / "manifest.json";
-            std::ofstream(p) << "{\n"
-                             << "  \"user_include\": \".\",\n"
-                             << "  \"rosetta_include\": \".\",\n"
-                             << "  \"module_name\": \"geom\",\n"
-                             << body << "  \"classes\": [{\"header\": \"Point.h\"}]\n}\n";
-            return p;
-        }
+    GenParam param(std::string name, std::string type, std::string doc = {}) {
+        GenParam p;
+        p.name          = std::move(name);
+        p.type.spelling = std::move(type);
+        p.doc           = std::move(doc);
+        return p;
+    }
 
-        // What a generation run leaves in <root>/bindings.
-        void bindings() const {
-            const fs::path b = root / "bindings";
-            fs::create_directories(b / "python");
-            std::ofstream(b / "api.json") << api().dump(2);
-            std::ofstream(b / "coverage.json") << coverage().dump(2);
-            std::ofstream(b / "python" / "README.md")
-                << "# `geom` (python)\n\n## Build\n\ncmake ...\n\n## Use\n\n"
-                   "```sh\npython3 -c \"import geom\"\n```\n\n# Point\n\n## Fields\n";
+    GenClass point() {
+        GenClass k;
+        k.name                     = "Point";
+        k.qualified                = "geo::Point";
+        k.expose                   = "Point";
+        k.brief                    = "A point in the plane. Immutable once built.";
+        k.is_default_constructible = true;
+
+        auto y         = param("y", "double");
+        y.has_default  = true;
+        y.default_text = "0";
+        k.ctors        = {{param("x", "double", "abscissa"), y}};
+
+        GenField x;
+        x.name          = "x";
+        x.type.spelling = "double";
+        x.is_readonly   = true;
+        x.doc           = "abscissa";
+        x.annotations   = {std::any(rosetta::unit("m")), std::any(rosetta::since("1.1"))};
+        GenField w;
+        w.name          = "w";
+        w.type.spelling = "std::vector<double, std::allocator<double>>";
+        w.range         = {true, 0, 1};
+        k.fields        = {x, w};
+
+        GenMethod norm;
+        norm.name         = "norm";
+        norm.ret.spelling = "double";
+        norm.is_const     = true;
+        norm.doc          = "Euclidean length.";
+        norm.returns      = "the length";
+        norm.annotations  = {std::any(rosetta::deprecated("length()"))};
+        GenMethod each;
+        each.name         = "each";
+        each.ret.spelling = "void";
+        each.params       = {param("fn", "const std::function<void(double)> &")};
+        k.methods         = {norm, each};
+        return k;
+    }
+
+    // What generate() hands the backend once the others have run.
+    struct Fixture {
+        std::vector<TargetSpec> targets;
+        GenContext              c;
+
+        Fixture(const Tree &t, std::vector<TargetSpec> ts) : targets(std::move(ts)) {
+            c.out_dir  = t.root / "bindings";
+            c.lib      = "geom";
+            c.version  = "1.2";
+            c.classes  = {point()};
+            c.manifest = (t.root / "manifest.json").string();
+            c.targets  = &targets;
+
+            GenEnum e;
+            e.name = e.expose = "Kind";
+            e.qualified       = "geo::Kind";
+            e.values          = {{"Open", 0}, {"Closed", 1}};
+            c.enums           = {e};
+
+            GenFunction f;
+            f.name         = "dist";
+            f.qualified    = "geo::dist";
+            f.ret.spelling = "double";
+            f.params       = {param("a", "const Point &"), param("b", "const Point &")};
+            f.doc          = "Distance between two points.";
+            c.functions    = {f};
+
+            coverage::reset();
+            coverage::note_skip("julia", c.classes[0], c.classes[0].methods[1],
+                                "unmarshalable_signature",
+                                "jlcxx has no conversion for a type in this signature");
         }
     };
 
-    json api() {
-        return json::parse(R"json({
-          "rosetta_api": 1, "version": "1.2",
-          "classes": [{
-            "name": "geo::Point", "expose": "Point", "bases": [],
-            "abstract": false, "final": false, "default_constructible": true,
-            "doc": "A point in the plane. Immutable once built.",
-            "constructors": [{"params": [
-              {"name": "x", "type": "double", "out": false, "doc": "abscissa"},
-              {"name": "y", "type": "double", "default": "0", "out": false}]}],
-            "fields": [
-              {"name": "x", "type": "double", "readonly": true, "doc": "abscissa"},
-              {"name": "w", "type": "std::vector<double, std::allocator<double>>",
-               "readonly": false, "range": {"min": 0, "max": 1}}],
-            "methods": [
-              {"name": "norm", "returns": "double", "params": [], "static": false,
-               "const": true, "virtual": false, "pure": false, "extension": false,
-               "doc": "Euclidean length.", "returns_doc": "the length"},
-              {"name": "each", "returns": "void", "params": [
-                {"name": "fn", "type": "const std::function<void(double)> &", "out": false}],
-               "static": false, "const": true, "virtual": false, "pure": false,
-               "extension": false}]
-          }],
-          "enums": [{"name": "geo::Kind", "expose": "Kind", "underlying": "int",
-                     "values": [{"name": "Open", "value": 0}, {"name": "Closed", "value": 1}]}],
-          "functions": [{"name": "dist", "qualified": "geo::dist", "returns": "double",
-                         "params": [{"name": "a", "type": "const Point &", "out": false},
-                                    {"name": "b", "type": "const Point &", "out": false}],
-                         "doc": "Distance between two points."}]
-        })json");
-    }
-
-    json coverage() {
-        return json::parse(R"json({
-          "rosetta_coverage": 1, "reflection": [],
-          "targets": [
-            {"target": "python", "bound": 2, "skipped": 0,
-             "classes": [{"class": "geo::Point", "bound": [], "skipped": []}],
-             "functions": {"bound": [], "skipped": []}},
-            {"target": "julia", "bound": 1, "skipped": 1,
-             "classes": [{"class": "geo::Point", "bound": [], "skipped": [
-               {"member": "each", "signature": "void (const function<void(double)> &) const",
-                "reason": "unmarshalable_signature",
-                "detail": "jlcxx has no conversion for a type in this signature"}]}],
-             "functions": {"bound": [], "skipped": []}}
-          ]
-        })json");
-    }
-
-    AgentInputs inputs(const Tree &t) {
-        AgentInputs in;
-        in.manifest_path = t.root / "manifest.json";
-        in.bindings_dir  = t.root / "bindings";
-        in.out_dir       = t.root;
-        in.api           = api();
-        in.coverage      = coverage();
-        in.usage["python"] = "## Use\n\n```sh\npython3 -c \"import geom\"\n```\n";
-        return in;
+    std::vector<TargetSpec> standard() {
+        return {{.lang = "python", .name = "geom"},
+                {.lang = "julia", .name = "Geom"},
+                {.lang = "mcp", .name = "geom_mcp"},
+                {.lang = "markdown", .name = "geom"},
+                {.lang = "agents", .name = "geom"}};
     }
 
     bool has(const std::string &hay, const std::string &needle) {
@@ -141,162 +151,154 @@ namespace {
         return s.str();
     }
 
-    const char *kTargets = R"json(
-  "targets": [
-    { "lang": "python", "name": "geom" },
-    { "lang": "julia",  "name": "Geom" },
-    { "lang": "mcp",    "name": "geom_mcp" },
-    { "lang": "markdown" }
-  ],
-)json";
-
 } // namespace
 
-TEST(AgentsManifest, AbsentMeansOff) {
-    Tree t("off");
-    EXPECT_FALSE(load(t.manifest(kTargets)).agents.enabled);
+TEST(Agents, IsARegisteredTarget) {
+    EXPECT_TRUE(backend_registry().count("agents"));
 }
 
-TEST(AgentsManifest, TrueTurnsOnWithDefaults) {
-    Tree           t("true");
-    const Manifest m = load(t.manifest(std::string(kTargets) + "  \"agents\": true,\n"));
-    EXPECT_TRUE(m.agents.enabled);
-    EXPECT_TRUE(m.agents.claude);
-    EXPECT_FALSE(m.agents.allow_mcp_tools);
-    EXPECT_TRUE(m.agents.out_dir.empty());
-}
-
-TEST(AgentsManifest, ObjectResolvesOutDirAgainstTheManifest) {
-    Tree           t("object");
-    const Manifest m = load(t.manifest(std::string(kTargets) +
-                                       "  \"agents\": {\"out_dir\": \"ctx\", \"claude\": false},\n"));
-    EXPECT_TRUE(m.agents.enabled);
-    EXPECT_FALSE(m.agents.claude);
-    EXPECT_EQ(fs::path(m.agents.out_dir), fs::weakly_canonical(t.root / "ctx"));
-}
-
-TEST(AgentsManifest, UnknownKeyIsAnError) {
-    Tree t("unknown");
-    EXPECT_THROW(load(t.manifest(std::string(kTargets) +
-                                 "  \"agents\": {\"allow_mcp_tool\": true},\n")),
-                 std::runtime_error);
-}
-
-TEST(AgentsRender, WritesTheClaudeCodeTree) {
-    Tree           t("tree");
-    const Manifest m     = load(t.manifest(std::string(kTargets) + "  \"agents\": true,\n"));
-    const auto     files = render_agent_files(m, inputs(t));
+TEST(Agents, WritesTheClaudeCodeTree) {
+    Tree       t("tree");
+    Fixture    f(t, standard());
+    const auto files = backend::Agents{}.files(f.c);
     for (const char *p : {"AGENTS.md", "CLAUDE.md", ".claude/skills/geom-api/SKILL.md",
                           ".claude/skills/geom-api/reference.md", ".claude/rules/geom-python.md",
                           ".claude/rules/geom-julia.md", ".mcp.json"}) {
         EXPECT_TRUE(files.count(p)) << p;
     }
-    // No rule for a documentation target, and no approval unless asked for.
+    // No rule for a documentation target or for itself.
     EXPECT_FALSE(files.count(".claude/rules/geom-markdown.md"));
-    EXPECT_FALSE(files.count(".claude/settings.json"));
+    EXPECT_FALSE(files.count(".claude/rules/geom-agents.md"));
     EXPECT_TRUE(has(files.at("CLAUDE.md"), "@AGENTS.md"));
 }
 
-TEST(AgentsRender, ClaudeFalseLeavesOnlyAgentsMd) {
-    Tree           t("noclaude");
-    const Manifest m = load(t.manifest(std::string(kTargets) + "  \"agents\": {\"claude\": false},\n"));
-    const auto     files = render_agent_files(m, inputs(t));
-    ASSERT_EQ(files.size(), 1u);
-    EXPECT_TRUE(files.count("AGENTS.md"));
-}
-
-TEST(AgentsRender, AgentsMdIsAGlanceNotTheReference) {
-    Tree           t("glance");
-    const Manifest m  = load(t.manifest(kTargets));
-    const auto     md = render_agent_files(m, inputs(t)).at("AGENTS.md");
-    EXPECT_TRUE(has(md, "Generated by rosetta_gen --agents"));
+TEST(Agents, AgentsMdIsAGlanceNotTheReference) {
+    Tree              t("glance");
+    Fixture           f(t, standard());
+    const std::string md = backend::Agents{}.files(f.c).at("AGENTS.md");
+    EXPECT_TRUE(has(md, "Generated by rosetta::generate (agents)"));
     EXPECT_TRUE(has(md, "**`Point`** (`geo::Point`) — A point in the plane."));
     EXPECT_FALSE(has(md, "Immutable once built")); // first sentence only
     EXPECT_TRUE(has(md, "**`Kind`** — Open, Closed"));
     EXPECT_TRUE(has(md, "1 class, 1 enum, 1 free function."));
-    EXPECT_TRUE(has(md, "| julia | `Geom` | `bindings/julia/` |"));
-    EXPECT_TRUE(has(md, "rosetta_gen --build manifest.json --only <target>"));
+    // Default location <out>/agents: bindings and manifest one level up.
+    EXPECT_TRUE(has(md, "| julia | `Geom` | `../julia/` |"));
+    EXPECT_TRUE(has(md, "rosetta_gen --build ../../manifest.json --only <target>"));
+    EXPECT_FALSE(has(md, "| agents |"));
 }
 
-TEST(AgentsRender, CoverageGapsReachAgentsMdAndTheRule) {
-    Tree           t("gaps");
-    const Manifest m     = load(t.manifest(kTargets));
-    const auto     files = render_agent_files(m, inputs(t));
+TEST(Agents, CoverageGapsReachAgentsMdAndTheRule) {
+    Tree       t("gaps");
+    Fixture    f(t, standard());
+    const auto files = backend::Agents{}.files(f.c);
     EXPECT_TRUE(has(files.at("AGENTS.md"), "**julia** (1): `Point.each` — jlcxx has no conversion"));
     EXPECT_TRUE(has(files.at(".claude/rules/geom-julia.md"), "## Not available in julia"));
     EXPECT_FALSE(has(files.at(".claude/rules/geom-python.md"), "Not available"));
 }
 
-TEST(AgentsRender, RuleIsPathScopedAndCarriesTheReadmeUsage) {
-    Tree           t("rule");
-    const Manifest m    = load(t.manifest(kTargets));
-    const auto     rule = render_agent_files(m, inputs(t)).at(".claude/rules/geom-python.md");
+TEST(Agents, RuleIsPathScopedAndCarriesTheReadmeUsage) {
+    Tree              t("rule");
+    Fixture           f(t, standard());
+    const std::string rule = backend::Agents{}.files(f.c).at(".claude/rules/geom-python.md");
     EXPECT_EQ(rule.rfind("---\npaths:\n  - \"**/*.py\"", 0), 0u); // frontmatter first
     EXPECT_TRUE(has(rule, "python3 -c \"import geom\""));
+    EXPECT_FALSE(has(rule, "cmake ...")); // Build is not a usage section
 }
 
-TEST(AgentsRender, ReferenceHasSignaturesDocsAndConstraints) {
-    Tree           t("ref");
-    const Manifest m   = load(t.manifest(kTargets));
-    const auto     ref = render_agent_files(m, inputs(t)).at(".claude/skills/geom-api/reference.md");
+TEST(Agents, ReferenceHasSignaturesDocsAndAnnotations) {
+    Tree              t("ref");
+    Fixture           f(t, standard());
+    const auto        files = backend::Agents{}.files(f.c);
+    const std::string ref   = files.at(".claude/skills/geom-api/reference.md");
     EXPECT_TRUE(has(ref, "`Point(double x, double y = 0)`"));
     EXPECT_TRUE(has(ref, "- `x` — abscissa"));
     EXPECT_TRUE(has(ref, "`norm() const → double` — Euclidean length."));
     EXPECT_TRUE(has(ref, "returns: the length"));
-    EXPECT_TRUE(has(ref, "| `x` | `double` | readonly | abscissa |"));
+    EXPECT_TRUE(has(ref, "| `x` | `double` | readonly, unit: m, since: 1.1 | abscissa |"));
+    EXPECT_TRUE(has(ref, "  - *deprecated: use length()*"));
     EXPECT_TRUE(has(ref, "`std::vector<double>` | range 0..1")); // allocator tidied away
     EXPECT_TRUE(has(ref, "Closed = 1"));
     EXPECT_TRUE(has(ref, "`dist(const Point & a, const Point & b) → double`"));
-
-    const auto skill = render_agent_files(m, inputs(t)).at(".claude/skills/geom-api/SKILL.md");
-    EXPECT_EQ(skill.rfind("---\nname: geom-api\ndescription: ", 0), 0u);
+    EXPECT_EQ(files.at(".claude/skills/geom-api/SKILL.md").rfind("---\nname: geom-api\ndescription: ", 0),
+              0u);
 }
 
-TEST(AgentsRender, McpServerPointsAtItsBuildOrArtifactDir) {
-    Tree           t("mcp");
-    const Manifest m   = load(t.manifest(kTargets));
-    const json     cfg = json::parse(render_agent_files(m, inputs(t)).at(".mcp.json"));
-    const auto     cmd = fs::path(cfg["mcpServers"]["geom_mcp"]["command"].get<std::string>());
-    EXPECT_EQ(cmd.parent_path(), t.root / "bindings" / "mcp" / "build");
+TEST(Agents, McpServerPointsAtItsBuildOrArtifactDir) {
+    Tree       t("mcp");
+    Fixture    f(t, standard());
+    const json cfg = json::parse(backend::Agents{}.files(f.c).at(".mcp.json"));
+    EXPECT_EQ(fs::path(cfg["mcpServers"]["geom_mcp"]["command"].get<std::string>()).parent_path(),
+              (t.root / "bindings" / "mcp" / "build").lexically_normal());
 
-    const Manifest m2 = load(t.manifest(R"json(
-  "targets": [ { "lang": "mcp", "name": "geom_mcp", "out_dir": "bin" } ],
-  "agents": { "allow_mcp_tools": true },
-)json"));
-    const auto     files = render_agent_files(m2, inputs(t));
-    const json     cfg2  = json::parse(files.at(".mcp.json"));
+    Fixture    f2(t, {{.lang = "mcp", .name = "geom_mcp", .artifact_dir = (t.root / "bin").string()},
+                      {.lang = "agents", .name = "geom"}});
+    const json cfg2 = json::parse(backend::Agents{}.files(f2.c).at(".mcp.json"));
     EXPECT_EQ(fs::path(cfg2["mcpServers"]["geom_mcp"]["command"].get<std::string>()).parent_path(),
-              fs::weakly_canonical(t.root / "bin"));
-    const json settings = json::parse(files.at(".claude/settings.json"));
-    EXPECT_EQ(settings["permissions"]["allow"][0], "mcp__geom_mcp");
-    EXPECT_EQ(settings["enabledMcpjsonServers"][0], "geom_mcp");
+              t.root / "bin");
 }
 
-TEST(AgentsWrite, NeverClobbersTheUsersOwnFiles) {
-    Tree t("write");
-    t.bindings();
-    const fs::path manifest = t.manifest(std::string(kTargets) + "  \"agents\": {\"out_dir\": \".\"},\n");
+TEST(Agents, OutDirIsWhereTheFilesLand) {
+    Tree    t("outdir");
+    Fixture f(t, {{.lang = "python", .name = "geom"},
+                  {.lang = "agents", .name = "geom", .artifact_dir = t.root.string()}});
+    backend::Agents{}.emit(f.c);
+    EXPECT_TRUE(fs::exists(t.root / "AGENTS.md"));
+    EXPECT_TRUE(fs::exists(t.root / ".claude" / "rules" / "geom-python.md"));
+    // From the project root, paths are the short relative ones.
+    EXPECT_TRUE(has(slurp(t.root / "AGENTS.md"), "rosetta_gen --build manifest.json "));
+    EXPECT_TRUE(has(slurp(t.root / "AGENTS.md"), "| python | `geom` | `bindings/python/` |"));
+}
+
+TEST(Agents, NeverClobbersTheUsersOwnFiles) {
+    Tree    t("write");
+    Fixture f(t, {{.lang = "mcp", .name = "geom_mcp"},
+                  {.lang = "agents", .name = "geom", .artifact_dir = t.root.string()}});
     std::ofstream(t.root / "CLAUDE.md") << "# my notes\n";
-    std::ofstream(t.root / ".mcp.json") << R"({"mcpServers": {"other": {"command": "x"}}})";
+    std::ofstream(t.root / ".mcp.json") << R"({"mcpServers": {"other": {"command": "x", "args": [1, true]}}})";
 
-    const Manifest m = load(manifest);
-    ASSERT_EQ(write_agent_context(m, manifest, t.root / "bindings"), 0);
-
+    backend::Agents{}.emit(f.c);
     EXPECT_EQ(slurp(t.root / "CLAUDE.md"), "# my notes\n");                  // hand-written: kept
     EXPECT_TRUE(has(slurp(t.root / "AGENTS.md"), "A point in the plane.")); // generated
     const json cfg = json::parse(slurp(t.root / ".mcp.json"));
-    EXPECT_TRUE(cfg["mcpServers"].contains("other")); // merged, not replaced
+    EXPECT_EQ(cfg["mcpServers"]["other"]["args"], json::parse("[1, true]")); // merged, kept intact
     EXPECT_TRUE(cfg["mcpServers"].contains("geom_mcp"));
-    EXPECT_TRUE(has(slurp(t.root / ".claude/rules/geom-python.md"), "import geom"));
 
-    // A second run changes nothing (idempotent merge, stamped files rewritten).
+    // A second run changes nothing.
     const std::string before = slurp(t.root / ".mcp.json");
-    ASSERT_EQ(write_agent_context(m, manifest, t.root / "bindings"), 0);
+    backend::Agents{}.emit(f.c);
     EXPECT_EQ(slurp(t.root / ".mcp.json"), before);
 }
 
-TEST(AgentsWrite, MissingApiJsonIsAnError) {
-    Tree           t("noapi");
-    const fs::path manifest = t.manifest(kTargets);
-    EXPECT_NE(write_agent_context(load(manifest), manifest, t.root / "bindings"), 0);
+TEST(Agents, InvalidJsonIsLeftAlone) {
+    Tree    t("badjson");
+    Fixture f(t, {{.lang = "mcp", .name = "geom_mcp"},
+                  {.lang = "agents", .name = "geom", .artifact_dir = t.root.string()}});
+    std::ofstream(t.root / ".mcp.json") << "{ not json";
+    backend::Agents{}.emit(f.c);
+    EXPECT_EQ(slurp(t.root / ".mcp.json"), "{ not json");
+}
+
+TEST(Agents, WheelTargetsSayHowToInstall) {
+    Tree       t("wheel");
+    Fixture    f(t, {{.lang = "nanobind", .name = "geom", .wheel = true,
+                      .wheel_dir = (t.root / "dist").string()},
+                     {.lang = "agents", .name = "geom", .artifact_dir = t.root.string()}});
+    const auto files = backend::Agents{}.files(f.c);
+    const auto rule  = files.at(".claude/rules/geom-nanobind.md");
+    EXPECT_TRUE(has(rule, "python3 -m pip install --force-reinstall dist/geom-*.whl"));
+    EXPECT_FALSE(has(rule, "Commands below run from that folder"));
+    EXPECT_TRUE(has(files.at("AGENTS.md"), "Python wheel, built into `dist/`"));
+    EXPECT_TRUE(has(files.at("CLAUDE.md"),
+                    "Before writing Python code (the nanobind binding), read "
+                    "`.claude/rules/geom-nanobind.md`: how to install and import"));
+}
+
+TEST(Agents, ClaudeMdNamesEveryRule) {
+    Tree              t("names");
+    Fixture           f(t, standard());
+    const std::string md = backend::Agents{}.files(f.c).at("CLAUDE.md");
+    EXPECT_TRUE(has(md, "Before writing Python code (the python binding), read "
+                        "`.claude/rules/geom-python.md`: how to load"));
+    EXPECT_TRUE(has(md, "read `.claude/rules/geom-julia.md`"));
+    EXPECT_FALSE(has(md, "geom-markdown.md"));
 }

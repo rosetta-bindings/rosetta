@@ -10,14 +10,6 @@ Every top-level field, alphabetically. \req\ marks a required field.
 \textbf{Field} & \textbf{Req.} & \textbf{Default} & \textbf{Meaning} \\
 \midrule
 \endhead
-\field{agents} & & off &
-  Also write the context files a coding agent reads: \code{AGENTS.md},
-  \code{CLAUDE.md}, a skill with the API reference, per-language rules,
-  \code{.mcp.json}. \code{true}, or an object with \code{out\_dir}
-  (default \code{<bindings>/agents}), \code{claude} (default \code{true})
-  and \code{allow\_mcp\_tools} (default \code{false}).
-  \S\ref{sec:agent-context} \\
-\addlinespace
 \field{build\_type} & & \code{Release} &
   Default \code{CMAKE\_BUILD\_TYPE} baked into every compiled backend's
   \code{CMakeLists.txt}. \S\ref{sec:buildtype} \\

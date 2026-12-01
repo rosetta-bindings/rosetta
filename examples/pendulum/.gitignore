@@ -1,3 +1,9 @@
 generator
 bindings
 gen
+# written by the "agents" target (manifest.json); .mcp.json holds an absolute
+# path to this machine's server
+AGENTS.md
+CLAUDE.md
+.claude
+.mcp.json

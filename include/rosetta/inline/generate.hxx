@@ -3700,6 +3700,7 @@ endif()
 #include <rosetta/backends/json.h>
 #include <rosetta/backends/markdown.h>
 #include <rosetta/backends/mcp.h>
+#include <rosetta/backends/agents.h>
 #include <rosetta/backends/openapi.h>
 #include <rosetta/backends/paraview.h>
 #include <rosetta/backends/rest.h>
@@ -3732,6 +3733,7 @@ namespace rosetta {
             m["paraview"]       = std::make_shared<backend::ParaView>();
             m["dynamic"]        = std::make_shared<backend::Dynamic>();
             m["mcp"]            = std::make_shared<backend::Mcp>();
+            m["agents"]         = std::make_shared<backend::Agents>();
 
             // DEPRECATED spellings. The first seven languages used to ship TWO
             // backends — a reflection-driven "thin" one whose generated code
@@ -4074,14 +4076,16 @@ namespace rosetta {
             user_libs.push_back({opt.user_lib_name, opt.user_lib_dir, opt.user_lib_link});
         }
 
-        for (const TargetSpec &t : opt.targets) {
+        // "agents" describes the other targets (what each one skipped, how to
+        // load it), so it runs after all of them — see the second pass below.
+        auto emit_target = [&](const TargetSpec &t) {
             auto &reg = backend_registry();
             auto  it  = reg.find(t.lang);
             if (it == reg.end() || !it->second) {
                 std::fprintf(stderr,
                              "rosetta::generate: no backend registered for target '%s' — skipped\n",
                              t.lang.c_str());
-                continue;
+                return;
             }
             // Per-target overrides (TargetSpec::user_include / user_libs): this
             // target's include dirs go FIRST so its copy of a per-platform
@@ -4109,7 +4113,12 @@ namespace rosetta {
                                         opt.init_headers, opt.init_statements,
                                         t.wheel_files, t.wheel_dependencies,
                                         t.wheel_scripts, t.compile_options, t.exceptions,
-                                        opt.binding_shards});
+                                        opt.binding_shards, &opt.targets, opt.manifest});
+        };
+        for (const TargetSpec &t : opt.targets) {
+            if (t.lang != "agents") {
+                emit_target(t);
+            }
         }
 
         // The coverage report, once every target has emitted and had its say.
@@ -4141,6 +4150,14 @@ namespace rosetta {
             } else {
                 std::fprintf(stderr, "rosetta::generate: could not write %s — skipped\n",
                              path.string().c_str());
+            }
+        }
+
+        // Second pass: the agent context, now that every other target has
+        // emitted (its README is on disk) and reported its skips.
+        for (const TargetSpec &t : opt.targets) {
+            if (t.lang == "agents") {
+                emit_target(t);
             }
         }
     }

@@ -55,8 +55,12 @@ namespace rosetta::api {
      * Documentation rides along as optional keys, present only when there is
      * some: "doc" on a class (its brief), field, method, parameter and function,
      * and "returns_doc" (the `@return` text) on a method and function. They are
-     * for readers of the snapshot (`rosetta_gen --agents`); --api-diff ignores
-     * them, so rewording a comment is never an API change.
+     * for readers of the snapshot, not for comparing it: --api-diff ignores
+     * them, so rewording a comment is never an API change. Likewise
+     * "annotations": {label: text} on a class, field and method — the facts
+     * beyond range / choices / readonly (unit, length, pattern, requires,
+     * destructive, expensive, example, deprecated, since; see
+     * gen_detail::ann_facts), present only when there are some.
      */
     std::string to_json(const std::vector<GenClass> &classes, const std::vector<GenEnum> &enums,
                         const std::vector<GenFunction> &functions, const std::string &version);

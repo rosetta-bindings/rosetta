@@ -100,3 +100,37 @@ In the book's damping session, Claude noticed that the header said what
 `damping` is for but not how it enters the equation of motion. The side-car
 here now says so (`theta'' = -(g/L) sin(theta) - c theta'`). An agent is only
 as precise as the documentation it reads.
+
+## Let Claude write code against it
+
+The MCP server lets an agent *run* the pendulum. To have it *write code* that
+uses the bindings (a Python script, a Lua plugin), it needs the API, how each
+binding is loaded, and what each one could not bind. The `agents` target writes
+that context here on every generation, like any other target:
+
+```json
+{ "lang": "agents", "name": "pendulum", "out_dir": "." }
+```
+
+```sh
+./run.sh agents     # regenerate; the files land next to manifest.json
+```
+
+| File | What the agent gets |
+|---|---|
+| `AGENTS.md` | the library, the ground rules (never edit `bindings/`), how to regenerate, the bindings, one line per class |
+| `CLAUDE.md` | `@AGENTS.md`, plus where the reference, the rules and the MCP server are |
+| `.claude/skills/pendulum-api/` | the full reference: fields with range, unit, length and pattern; methods with their docs, `requires`, `example`, `deprecated`, `destructive` |
+| `.claude/rules/pendulum-<lang>.md` | how to load each binding, scoped to `*.py`, `*.lua`, ... |
+| `.mcp.json` | the server above, already registered for this folder |
+
+Then start `claude` in this folder and ask for code, not values:
+
+- *Write a Python script that plots the period against the release angle, from
+  5 to 85 degrees.* (It reads the skill, imports `pendulum`, and keeps `angle`
+  inside its range.)
+- *Same thing in Lua.* (The Lua rule tells it how the module loads.)
+
+Everything there is regenerated, and git-ignored; see
+[docs/AGENT_CONTEXT.md](../../docs/AGENT_CONTEXT.md) and section 16.10 of the
+book.

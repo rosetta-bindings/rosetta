@@ -477,6 +477,7 @@ Manifest load(const fs::path &manifest_path) {
 
     Manifest       m;
     const fs::path base = fs::absolute(manifest_path).parent_path();
+    m.path              = fs::absolute(manifest_path).lexically_normal();
 
     // `user_include` is either a single string ("../my_lib") or an array of
     // them (["../my_lib", "../shared"]). Each is resolved relative to the
@@ -562,9 +563,8 @@ Manifest load(const fs::path &manifest_path) {
 
     // `module_name` is optional too; the default binding module name when a
     // target gives no `name`. Falls back to `generator_name`.
-    m.module_name =
+    const std::string module_name =
         j.contains("module_name") ? j.at("module_name").get<std::string>() : m.generator_name;
-    const std::string &module_name = m.module_name;
 
     // A target is either a bare string ("node") — using module_name — or an
     // object { "lang": ..., "name": ..., "link_options": [...] } overriding
@@ -816,8 +816,10 @@ Manifest load(const fs::path &manifest_path) {
         }
         m.out_dir = fs::weakly_canonical(base / fs::path(d)).string();
     }
+    // Not for "agents": its out_dir is where AGENTS.md / CLAUDE.md go (the
+    // project root, typically), not an artifact folder.
     for (auto &t : m.targets) {
-        if (t.out_dir.empty()) {
+        if (t.out_dir.empty() && t.lang != "agents") {
             t.out_dir = m.out_dir;
         }
     }
@@ -1816,39 +1818,6 @@ Manifest load(const fs::path &manifest_path) {
                                              "\" — rename one with \"expose\"");
                 }
             }
-        }
-    }
-
-    // "agents": true, or an object (see AgentsSpec). Unknown keys are refused —
-    // a misspelt "allow_mcp_tool" must not silently leave the default in place.
-    if (j.contains("agents")) {
-        const auto &a = j.at("agents");
-        if (a.is_boolean()) {
-            m.agents.enabled = a.get<bool>();
-        } else if (a.is_object()) {
-            m.agents.enabled = true;
-            for (const auto &[k, v] : a.items()) {
-                if (k.rfind("//", 0) == 0) {
-                    continue; // comment key
-                }
-                if (k == "out_dir") {
-                    const std::string d = v.get<std::string>();
-                    if (d.empty()) {
-                        throw std::runtime_error("\"agents\".\"out_dir\" must not be empty");
-                    }
-                    m.agents.out_dir = fs::weakly_canonical(base / fs::path(d)).string();
-                } else if (k == "claude" || k == "allow_mcp_tools") {
-                    if (!v.is_boolean()) {
-                        throw std::runtime_error("\"agents\".\"" + k + "\" must be true or false");
-                    }
-                    (k == "claude" ? m.agents.claude : m.agents.allow_mcp_tools) = v.get<bool>();
-                } else {
-                    throw std::runtime_error("unknown \"agents\" key \"" + k +
-                                             "\" — known: out_dir, claude, allow_mcp_tools");
-                }
-            }
-        } else {
-            throw std::runtime_error("\"agents\" must be true, false or an object");
         }
     }
 

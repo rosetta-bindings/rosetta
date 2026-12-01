@@ -43,7 +43,6 @@ Every field is listed in [Top-level fields](#top-level-fields); the sections bel
   - [Reaching the caster-less backends: register the type as a sequence too](#reaching-the-caster-less-backends-register-the-type-as-a-sequence-too)
 - [Standard types that need no declaration: `std::filesystem::path`, `std::shared_ptr<T>`](#standard-types-that-need-no-declaration-stdfilesystempath-stdshared_ptrt)
 - [Doc comments (`doc_comments`)](#doc-comments-doc_comments)
-- [Agent context (`agents`)](#agent-context-agents)
 - [Out-parameters (`out_params`)](#out-parameters-out_params)
 - [Module init (`module_init`)](#module-init-module_init)
 - [Generated headers (`generated_headers`)](#generated-headers-generated_headers)
@@ -160,7 +159,6 @@ cmake -B build && cmake --build build
 | `version` | — | `0.1.0` | Distribution version stamped into the packaging artifacts — the `pyproject.toml` the `python` / `nanobind` backends emit for wheel builds. See [Python wheels](#python-wheels-version). |
 | `plugins` | — | `[]` | Extra `.cpp` sources to compile into the generator driver (e.g. a custom backend). Paths relative to the manifest. |
 | `doc_comments` | — | `true` | Read the Doxygen documentation and default arguments already present in the bound headers, and carry them into every backend. Set `false` to generate from annotations alone. See [below](#doc-comments-doc_comments). |
-| `agents` | — | off | Also write the files a coding agent reads about the library — `AGENTS.md`, `CLAUDE.md`, a Claude Code skill with the full API reference, per-language rules and `.mcp.json`. `true` or `{"out_dir", "claude", "allow_mcp_tools"}`. See [below](#agent-context-agents). |
 | `out_params` | — | `{}` | Which parameters a method returns **through a reference**, keyed `"Class::method"`. Never inferred. See [below](#out-parameters-out_params). |
 | `module_init` | — | — | Statements the generated module runs when it **loads** (plus the headers declaring them) — a library's lifecycle, which is not a binding. See [below](#module-init-module_init). |
 | `generated_headers` | — | `[]` | Headers the bound library's own build system would have produced (e.g. a configured `version.h`), written into the generated tree and put first on the include path. See [below](#generated-headers-generated_headers). |
@@ -1015,30 +1013,6 @@ the base as a class when no entry names its header.
 
 ---
 
-## Agent context (`agents`)
-
-```json
-"agents": { "out_dir": ".", "allow_mcp_tools": false }
-```
-
-Asks `rosetta_gen --build` to finish generation by writing `AGENTS.md`,
-`CLAUDE.md`, a `<lib>-api` skill, one path-scoped rule per binding language and,
-with an `mcp` target, `.mcp.json` — all derived from the generated `api.json`,
-`coverage.json` and backend READMEs, so they follow the API on every run.
-`"agents": true` takes the defaults.
-
-| Key | Default | Meaning |
-|---|---|---|
-| `out_dir` | `<bindings dir>/agents` | Where the files go, relative to the manifest. `"."` puts them at the project root, where an agent picks them up. |
-| `claude` | `true` | `false` writes `AGENTS.md` only. |
-| `allow_mcp_tools` | `false` | Also write `.claude/settings.json` pre-approving the MCP server and its tools. A security decision, so never on by default. |
-
-A hand-written `CLAUDE.md` (or any markdown file without the generated stamp) is
-never overwritten; JSON files are merged. `rosetta_gen --agents manifest.json`
-does the same without rebuilding. Details in [AGENT_CONTEXT.md](AGENT_CONTEXT.md).
-
----
-
 ## Out-parameters (`out_params`)
 
 ```cpp
@@ -1365,6 +1339,9 @@ Every compiled target is **expanded**: reflection runs once on the generation ho
 | `markdown` | API reference document | text output |
 | `html` | styled API reference page | text output |
 | `paraview` | ParaView Server Manager plugin XML | text output |
+| `dynamic` | the IR as runtime data (object model, scripting) | off-the-shelf compiler |
+| `mcp` | MCP server (stdio) for AI agents, over the same runtime data | off-the-shelf compiler |
+| `agents` | `AGENTS.md`, `CLAUDE.md`, a Claude Code skill with the API reference, per-language rules and `.mcp.json` for coding agents; its `out_dir` is where they land (e.g. `"."`) — see [AGENT_CONTEXT.md](AGENT_CONTEXT.md) | text output |
 
 Some names have **aliases**, other spellings for the same backend (matched case-insensitively):
 
@@ -1378,7 +1355,7 @@ An alias is resolved when the manifest loads, so `"targets": ["js"]` generates i
 
 Each name also accepts a deprecated `-expanded` spelling (`lua-expanded`, `qt-expanded`, …) resolving to the same backend, so manifests written before the suffix was dropped keep working.
 
-The text-only outputs (`markdown`, `html`, `typescript`, `openapi`, `paraview`) don't compile anything, so the C++26-vs-off-the-shelf distinction doesn't apply — they're produced directly. `json` is *not* one of them: besides the serialization header it emits a buildable `demo.cpp` + `CMakeLists.txt` at `CMAKE_CXX_STANDARD 26`.
+The text-only outputs (`markdown`, `html`, `typescript`, `openapi`, `paraview`, `agents`) don't compile anything, so the C++26-vs-off-the-shelf distinction doesn't apply — they're produced directly. `json` is *not* one of them: besides the serialization header it emits a buildable `demo.cpp` + `CMakeLists.txt` at `CMAKE_CXX_STANDARD 26`.
 
 > **Why expanded?** Your *target* compiler doesn't have to support reflection: generate once on a C++26 / P2996 host, then ship and build the generated sources anywhere with an off-the-shelf toolchain (plain Clang / GCC / MSVC, off-the-shelf emsdk, off-the-shelf Qt 6). The generator host still needs C++26; the target does not. Pairs naturally with out-of-line annotations so the bound headers stay plain C++ too. See [`examples/geom-expanded`](../examples/geom-expanded).
 

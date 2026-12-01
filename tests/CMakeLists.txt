@@ -456,15 +456,10 @@ target_include_directories(manifest_signals PRIVATE ${CMAKE_SOURCE_DIR}/../tools
 target_link_libraries(manifest_signals PRIVATE GTest::gtest_main nlohmann_json::nlohmann_json)
 gtest_discover_tests(manifest_signals)
 
-# `rosetta_gen --agents` (tools/rosetta_gen/agents.cpp): AGENTS.md / CLAUDE.md /
-# skill / rules / .mcp.json rendered from api.json + coverage.json, and the
-# manifest's "agents" key. The tool alone, no reflection — like the manifest
-# suites above.
-add_executable(agents_gen agents_gen.cpp
-    ${CMAKE_SOURCE_DIR}/../tools/rosetta_gen/agents.cpp
-    ${CMAKE_SOURCE_DIR}/../tools/rosetta_gen/manifest.cpp
-    ${CMAKE_SOURCE_DIR}/../tools/rosetta_gen/doccomments.cpp
-    ${CMAKE_SOURCE_DIR}/../tools/rosetta_gen/util.cpp)
-target_include_directories(agents_gen PRIVATE ${CMAKE_SOURCE_DIR}/../tools/rosetta_gen)
+# The "agents" backend (backends/inline/agents.hxx): AGENTS.md / CLAUDE.md /
+# skill / rules / .mcp.json rendered from hand-built IR and coverage log.
+add_executable(agents_gen agents_gen.cpp)
+target_include_directories(agents_gen PRIVATE ${CMAKE_SOURCE_DIR}/../include)
+target_compile_options(agents_gen PRIVATE ${ROSETTA_ANNOTATION_FLAGS})
 target_link_libraries(agents_gen PRIVATE GTest::gtest_main nlohmann_json::nlohmann_json)
 gtest_discover_tests(agents_gen)

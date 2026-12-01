@@ -1,24 +1,30 @@
-# Agent context: `AGENTS.md`, `CLAUDE.md` and friends
+# Agent context: the `agents` target
 
 A coding agent working on code that *uses* a bound library needs to know what
 the library offers, how to load each binding, and what a given binding could not
-bind. rosetta already knows all of that after a generation, so it can write the
-agent's context files too, and rewrite them on every run so they never drift from
-the API.
-
-```sh
-rosetta_gen --agents manifest.json                       # after a generation
-rosetta_gen --agents manifest.json --out .               # into the project root
-rosetta_gen --agents manifest.json --bindings-dir build/bindings
-```
-
-Or let `--build` do it, by adding to the manifest:
+bind. A generation already knows all of that, so the `agents` target writes the
+agent's context files like any other target writes its project, and rewrites
+them on every run so they never drift from the API.
 
 ```json
-"agents": { "out_dir": "." }
+"targets": [
+  { "lang": "nanobind", "name": "geom" },
+  { "lang": "mcp",      "name": "geom_mcp" },
+  { "lang": "agents",   "name": "geom", "out_dir": "." }
+]
 ```
 
-(see [MANIFEST.md](MANIFEST.md#agent-context-agents) for the keys).
+Without `out_dir` the files land in `bindings/agents/`, like any target's tree.
+With it they land where the agent looks: `"."` is the manifest's folder, usually
+the project root. (A top-level `"out_dir"`, the default artifact folder for the
+other targets, does not apply to this one.) `--build` has nothing to compile for
+it, and `rosetta_gen --build manifest.json --only agents` regenerates just the
+context.
+
+Worked examples: `examples/pendulum` (every target, `./run.sh agents`) and
+`examples/pendulum-agent` (a nanobind wheel plus the context, with a
+`.claude/settings.json` that keeps the agent out of the C++ sources, so it
+writes Python from the generated context alone).
 
 ## What is written
 
@@ -29,7 +35,6 @@ CLAUDE.md                              "@AGENTS.md" + Claude Code notes
 .claude/skills/<lib>-api/reference.md  … whose body is loaded only on demand
 .claude/rules/<lib>-<lang>.md          one per binding language, `paths:`-scoped
 .mcp.json                              the `mcp` target's server, if there is one
-.claude/settings.json                  only with "allow_mcp_tools": true
 ```
 
 The split follows how [Claude Code loads memory](https://code.claude.com/docs/en/memory):
@@ -41,43 +46,54 @@ The split follows how [Claude Code loads memory](https://code.claude.com/docs/en
   Claude Code reads `CLAUDE.md`, not `AGENTS.md`, so the generated `CLAUDE.md`
   imports it with `@AGENTS.md`. Other agents read `AGENTS.md` directly.
 - **The skill** holds the full reference: constructors, fields with their
-  ranges / choices / readonly flag, methods with parameter and return docs,
-  enums, free functions. Its description is always visible to the agent, but
-  the body loads only when a task needs it, so a 300-class library costs
-  nothing up front.
+  ranges / choices / readonly flag / unit / length / pattern, methods with
+  parameter and return docs and their `requires` / `example` / `deprecated` /
+  `destructive` / `since` notes, enums, free functions. Its description is
+  always visible to the agent, but the body loads only when a task needs it,
+  so a 300-class library costs nothing up front.
 - **The rules** say how to load and call each binding. They are the README's
   *Use* / *Run* section of that backend, plus what that target skipped, with
   `paths:` frontmatter (`**/*.py` for python / nanobind, `**/*.lua` for lua, …)
   so a rule enters the context only while the agent works on files of that
-  language. Documentation and schema targets (markdown, html, openapi, …) get
-  no rule.
+  language. Because that can be too late for the first file written,
+  `CLAUDE.md` also names each rule by the language a user asks for ("Before
+  writing Python code (the nanobind binding), read …"). For a python / nanobind
+  target with `"wheel": true`, the rule's usage is an **Install** section
+  instead — `pip install <wheel_dir>/<name>-*.whl` — since that is how scripts
+  anywhere get the module. Documentation and schema targets (markdown, html,
+  openapi, …) get no rule.
 - **`.mcp.json`** registers the `mcp` target's server (stdio) at the path its
-  build produces (`<bindings>/mcp/build/<name>`, or the target's `out_dir`).
+  build produces (`<bindings>/mcp/build/<name>`, or that target's `out_dir`).
   The agent can then run the library live instead of guessing at its behaviour.
-  Claude Code asks once before starting a project MCP server;
-  `"allow_mcp_tools": true` pre-approves it and its tools in
-  `.claude/settings.json`. That is a security decision, so it is off by default.
+  Claude Code asks once before starting a project MCP server; the target never
+  writes `.claude/settings.json`, so it never pre-approves a tool.
 
-## Where the content comes from
+## A backend that describes the other backends
 
-Everything comes from files a generation already writes:
+Every other backend describes one target; this one describes all of them. So
+`generate()` runs it **last**, after the others have written their READMEs and
+reported their skips to the coverage log, and hands it the full target list
+(`GenContext::targets`) and the manifest path (`GenContext::manifest`, filled in
+by `rosetta_gen`; empty for a hand-written driver).
 
 | Source | Gives |
 |---|---|
-| `api.json` | classes, members, signatures, ranges, and the docs (`doc` / `returns_doc` keys, from doc comments and `doc` annotations) |
-| `coverage.json` | per target, the members it skipped and why |
+| the IR | classes, members, signatures, ranges, the docs, and every other annotation (`gen_detail::ann_facts`, the list the markdown / html references show) |
+| the coverage log | per target, the members it skipped and why |
 | `<bindings>/<lang>/README.md` | how to load and call that binding |
-| the manifest | the targets, module names and folders, the MCP server's name |
+| `GenContext::targets` | the targets, module names and folders, the MCP server's name |
 
-Annotations that `api.json` does not carry (units, `pattern`, examples, …) are
-in each backend's README and in the `markdown` target's reference.
+Implementation: `include/rosetta/backends/inline/agents.hxx`. Tests:
+`tests/agents_gen.cpp` (hand-built IR, no reflection needed).
 
 ## Re-running over your own files
 
-- A markdown file without the `Generated by rosetta_gen --agents` stamp is
-  **never overwritten**. A hand-written `CLAUDE.md` is left alone, with a note
-  to add `@AGENTS.md` to it.
-- `.mcp.json` and `.claude/settings.json` are **merged**: your other servers and
-  permissions stay, and a second run changes nothing.
+- A markdown file without rosetta's `Generated by` stamp is **never
+  overwritten**. A hand-written `CLAUDE.md` is left alone, with a note to add
+  `@AGENTS.md` to it.
+- `.mcp.json` is **merged**: your other servers stay, and a second run changes
+  nothing. A file that is not valid JSON is left alone.
 - The command in `.mcp.json` is an absolute path on the machine that generated
   it. If you commit the file, regenerate it on each machine, or edit the path.
+- `rosetta_gen --clean` removes `bindings/agents/` like any target folder; files
+  written to an `out_dir` elsewhere are yours to delete, as artifact copies are.

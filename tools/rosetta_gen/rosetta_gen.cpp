@@ -38,11 +38,9 @@
 //                     project skeleton)
 //   build.h/.cpp      --build (the whole pipeline in one command)
 //   clean.h/.cpp      --clean
-//   agents.h/.cpp     --agents (AGENTS.md / CLAUDE.md / skill / rules)
 //   util.h/.cpp       file I/O + portable command running
 // This file holds only main() and the help text.
 
-#include "agents.h"
 #include "apidiff.h"
 #include "build.h"
 #include "clean.h"
@@ -59,7 +57,6 @@ static const char *kUsage =
     "       rosetta_gen --clean <manifest.json> [options]\n"
     "       rosetta_gen --init [manifest.json] [src_dir]\n"
     "       rosetta_gen --api-diff <old api.json> <new api.json> [--json]\n"
-    "       rosetta_gen --agents <manifest.json> [--bindings-dir DIR] [--out DIR]\n"
     "try `rosetta_gen --help` for details and examples\n";
 
 // Full -h / --help: the three modes, the --build options, and worked examples.
@@ -114,13 +111,6 @@ static void print_help() {
         "      enumerators, …). <old> / <new> may be the api.json or its folder.\n"
         "      Exits 1 when anything breaks (--strict: warnings too), so a CI\n"
         "      job can gate a release on it.\n"
-        "\n"
-        "  rosetta_gen --agents <manifest.json> [--bindings-dir DIR] [--out DIR]\n"
-        "      Write the context files a coding agent reads about the bound\n"
-        "      library — AGENTS.md, CLAUDE.md, a Claude Code skill with the full\n"
-        "      API reference, per-language rules and .mcp.json — from the\n"
-        "      generated api.json / coverage.json / READMEs. --build does this\n"
-        "      by itself when the manifest sets \"agents\" (docs/AGENT_CONTEXT.md).\n"
         "\n"
         "--build options:\n"
         "%s"
@@ -220,11 +210,6 @@ int main(int argc, char **argv) {
     // `--api-diff old new` compares two api.json snapshots.
     if (argc >= 2 && std::string(argv[1]) == "--api-diff") {
         return api_diff_main(argc, argv);
-    }
-
-    // `--agents manifest.json [...]` writes AGENTS.md / CLAUDE.md & co.
-    if (argc >= 2 && std::string(argv[1]) == "--agents") {
-        return agents_main(argc, argv);
     }
 
     // Any other leading option is a mistake — don't treat it as a manifest path.
