@@ -30,6 +30,9 @@
 //                                            its headers/sources and pre-fill the
 //                                            "classes" / "functions" /
 //                                            "user_sources" arrays
+//   rosetta_gen --agents-guide [out_dir]     write the generic rosetta guide for
+//                                            coding agents (AGENTS.md, CLAUDE.md,
+//                                            the rosetta skill)
 //
 // The implementation lives in one file per concern:
 //   manifest.h/.cpp   the Manifest structs + load() (manifest field docs there)
@@ -38,6 +41,8 @@
 //                     project skeleton)
 //   build.h/.cpp      --build (the whole pipeline in one command)
 //   clean.h/.cpp      --clean
+//   apidiff.h/.cpp    --api-diff
+//   guide.h/.cpp      --agents-guide
 //   util.h/.cpp       file I/O + portable command running
 // This file holds only main() and the help text.
 
@@ -45,6 +50,7 @@
 #include "build.h"
 #include "clean.h"
 #include "emit.h"
+#include "guide.h"
 #include "init.h"
 #include "manifest.h"
 
@@ -57,6 +63,7 @@ static const char *kUsage =
     "       rosetta_gen --clean <manifest.json> [options]\n"
     "       rosetta_gen --init [manifest.json] [src_dir]\n"
     "       rosetta_gen --api-diff <old api.json> <new api.json> [--json]\n"
+    "       rosetta_gen --agents-guide [out_dir] [--force] [--check]\n"
     "try `rosetta_gen --help` for details and examples\n";
 
 // Full -h / --help: the three modes, the --build options, and worked examples.
@@ -111,6 +118,16 @@ static void print_help() {
         "      enumerators, …). <old> / <new> may be the api.json or its folder.\n"
         "      Exits 1 when anything breaks (--strict: warnings too), so a CI\n"
         "      job can gate a release on it.\n"
+        "\n"
+        "  rosetta_gen --agents-guide [out_dir] [--force] [--check]\n"
+        "      Write the rosetta guide for coding agents into out_dir (default:\n"
+        "      the current directory): AGENTS.md, CLAUDE.md and the `rosetta`\n"
+        "      Claude Code skill (.claude/skills/rosetta/SKILL.md) — the\n"
+        "      manifest, annotations, rosetta_gen, the toolchain, recipes and\n"
+        "      failures, for a project with no manifest yet. Files without\n"
+        "      rosetta's stamp are left alone (--force overwrites them);\n"
+        "      --check writes nothing and exits 1 when a file is out of date.\n"
+        "      The \"agents\" target later replaces them with the project's own.\n"
         "\n"
         "--build options:\n"
         "%s"
@@ -210,6 +227,11 @@ int main(int argc, char **argv) {
     // `--api-diff old new` compares two api.json snapshots.
     if (argc >= 2 && std::string(argv[1]) == "--api-diff") {
         return api_diff_main(argc, argv);
+    }
+
+    // `--agents-guide [out_dir]` writes the generic guide for coding agents.
+    if (argc >= 2 && std::string(argv[1]) == "--agents-guide") {
+        return agents_guide_main(argc, argv);
     }
 
     // Any other leading option is a mistake — don't treat it as a manifest path.

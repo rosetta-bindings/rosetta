@@ -462,4 +462,7 @@ add_executable(agents_gen agents_gen.cpp)
 target_include_directories(agents_gen PRIVATE ${CMAKE_SOURCE_DIR}/../include)
 target_compile_options(agents_gen PRIVATE ${ROSETTA_ANNOTATION_FLAGS})
 target_link_libraries(agents_gen PRIVATE GTest::gtest_main nlohmann_json::nlohmann_json)
+# The checked-in generic guide (rosetta_gen --agents-guide agents), compared
+# against what <rosetta/agents_guide.h> renders now.
+target_compile_definitions(agents_gen PRIVATE ROSETTA_AGENTS_DIR="${CMAKE_SOURCE_DIR}/../agents")
 gtest_discover_tests(agents_gen)

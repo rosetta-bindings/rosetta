@@ -27,6 +27,7 @@ rosetta_gen --build <manifest.json> [opts]   # the whole pipeline in one command
 rosetta_gen --clean <manifest.json> [opts]   # remove everything generated
 rosetta_gen --init  [manifest.json] [src]    # write a starter manifest + project skeleton
 rosetta_gen --api-diff <old> <new> [opts]    # what changed between two releases' api.json
+rosetta_gen --agents-guide [out_dir] [opts]  # the rosetta guide for coding agents
 ```
 
 `rosetta_gen --help` prints the full built-in help; `--build --help` and `--clean --help` list each mode's options.
@@ -290,6 +291,27 @@ Every generation writes `api.json` (the public-API snapshot) next to `coverage.j
 
 ---
 
+## `--agents-guide`: the rosetta guide for coding agents
+
+```bash
+bin/rosetta_gen --agents-guide [out_dir] [--force] [--check]
+```
+
+Writes, into `out_dir` (default: the current directory), what a coding agent needs to bind a library with rosetta before the project has a manifest:
+
+```
+AGENTS.md                         the short guide, read at every session start
+CLAUDE.md                         "@AGENTS.md" + Claude Code notes
+.claude/skills/rosetta/SKILL.md   the full guide: manifest, annotations, rosetta_gen, recipes, failures
+```
+
+The text lives in [`<rosetta/agents_guide.h>`](../include/rosetta/agents_guide.h), the same text the [`agents` target](AGENT_CONTEXT.md) writes for a project, with the project's own manifest, tool path, targets and entries filled in. Every file carries rosetta's stamp, so once the manifest has an `agents` target, a generation replaces them with the project's version.
+
+- A file without the stamp is yours and is left alone; `--force` overwrites it.
+- `--check` writes nothing and exits 1 when a file is missing or differs — rosetta's own [`agents/`](../agents) folder is this command's output, and `tests/agents_gen.cpp` checks it the same way.
+
+---
+
 ## Exit status
 
 | Mode | `0` | non-zero |
@@ -299,6 +321,7 @@ Every generation writes `api.json` (the public-API snapshot) next to `coverage.j
 | `--clean` | clean ran (nothing to remove is fine) | manifest missing / invalid |
 | `--init` | manifest written | target file already exists, bad arguments |
 | `--api-diff` | no breaking change (`--strict`: no warning either) | `1` breaking change(s); `2` bad arguments or unreadable snapshot |
+| `--agents-guide` | files written, or up to date (`--check`) | `1` out of date (`--check`); `2` bad arguments or I/O error |
 
 ---
 

@@ -40,7 +40,8 @@ add_executable(rosetta_gen
     build.cpp       # --build (the whole pipeline in one command)
     clean.cpp       # --clean
     apidiff.cpp     # --api-diff (compare two api.json snapshots)
+    guide.cpp       # --agents-guide (the generic guide for coding agents)
     util.cpp)       # file I/O + portable command running
 target_include_directories(rosetta_gen PRIVATE ${json_SOURCE_DIR}/include)
-# <rosetta/api_diff.h> only — C++17 + nlohmann, no reflection.
+# <rosetta/api_diff.h> and <rosetta/agents_guide.h> only — C++17, no reflection.
 target_include_directories(rosetta_gen PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../include)

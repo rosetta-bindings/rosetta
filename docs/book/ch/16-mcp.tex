@@ -1010,6 +1010,7 @@ CLAUDE.md                               "@AGENTS.md" + Claude Code notes
 .claude/skills/pendulum-api/SKILL.md    the API reference, as a skill ...
 .claude/skills/pendulum-api/reference.md  ... whose body loads only on demand
 .claude/rules/pendulum-nanobind.md      how to install and import it, *.py only
+.claude/skills/rosetta/SKILL.md         how the bindings are made, for maintenance
 \end{lstlisting}
 
 \noindent With an \lang{mcp} target there would also be a \code{.mcp.json}
@@ -1041,13 +1042,17 @@ skill \code{pendulum-api} & when a task needs it &
 rule \code{pendulum-nanobind} & when a \code{.py} file is touched, and named
   in \code{CLAUDE.md} &
   how to install and import the binding, and what it skipped \\
+\addlinespace
+skill \code{rosetta} & when a task changes the bindings &
+  the pipeline, this project's manifest, tool and entries, the manifest keys,
+  annotations, recipes, what to do when a build fails \\
 \bottomrule
 \end{tabular}
 \end{center}
 
 Claude Code reads \code{CLAUDE.md}, not \code{AGENTS.md}; the generated
 \code{CLAUDE.md} imports the other with an \code{@AGENTS.md} line, so both
-kinds of agent read one text. Its own part is two lines:
+kinds of agent read one text. Its own part is three lines:
 
 \begin{lstlisting}[style=plain]
 @AGENTS.md
@@ -1060,6 +1065,8 @@ kinds of agent read one text. Its own part is two lines:
 - Before writing Python code (the nanobind binding), read
   `.claude/rules/pendulum-nanobind.md`: how to install and import the
   binding, and what it lacks.
+- To change what is bound or how (the manifest, annotations, targets), or
+  when a generation or a build fails, use the `rosetta` skill.
 \end{lstlisting}
 
 The second line names the rule by the language a user asks for --- nobody asks
@@ -1261,6 +1268,47 @@ code that depends on them. The two halves of this chapter then meet: the agent
 reads the reference to write the script, and runs the library to check what
 the script will see. Claude Code asks once before it starts a server declared
 by a project; the target never pre-approves a tool.
+
+\subsection*{Changing the bindings: the \code{rosetta} skill}
+\label{sec:rosetta-skill}
+
+Everything above is for an agent that \emph{uses} the library. The other job
+is maintaining the bindings: bind a new class, document a member, add a
+target, find out why a build failed. For that the agent needs to know how
+rosetta works, and the target writes that down too, as a second skill,
+\code{.claude/skills/rosetta/SKILL.md}. \code{AGENTS.md} keeps a one-paragraph
+summary of the pipeline and sends the agent there; like the API reference, the
+body loads only when a task needs it. It holds:
+
+\begin{itemize}
+  \item \textbf{how it works}: manifest, generator built with a reflection
+    compiler (clang-p2996, else GCC~16+), one project per target, the backend
+    builds, and which files are sources and which are output;
+  \item \textbf{this project}: the manifest, the \code{rosetta\_gen} binary
+    (found from \field{rosetta\_include}, so the commands run as written ---
+    \code{../../bin/rosetta\_gen} in this example), \code{gen/} and
+    \code{bindings/}, the targets, and every class and function the manifest
+    lists, with its header and side-car;
+  \item \textbf{the commands}, the \textbf{manifest keys} and the
+    \textbf{annotations}, inline and side-car (Chapter~\ref{ch:annotations});
+  \item \textbf{recipes} --- bind a class, an overload, rename with
+    \field{expose}, add a target, check an API change with \code{--api-diff}
+    --- and \textbf{what to do when something fails}: a member missing from one
+    binding (\code{coverage.json}), a generator that does not compile, stale
+    output, undefined symbols, a skipped target.
+\end{itemize}
+
+Its references point to rosetta's \code{docs/} when the checkout has them,
+else to GitHub. In this example the skill is present but unused: the prompts
+ask for Python, and \code{.claude/settings.json} keeps the agent away from the
+manifest anyway.
+
+A project that has no manifest yet has no generation to write any of this.
+\code{rosetta\_gen --agents-guide} (Section~\ref{sec:agents-guide}) writes
+the same guide without the project parts --- \code{AGENTS.md},
+\code{CLAUDE.md} and the \code{rosetta} skill --- so an agent can write the
+manifest itself. The files carry rosetta's stamp, and the first generation with
+an \lang{agents} target replaces them with the project's version.
 
 \subsection*{Re-running over your own files}
 

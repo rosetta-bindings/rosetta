@@ -3,7 +3,9 @@
 
 // Agent-context backend — declaration. Writes the files a coding agent reads
 // about the bound library: AGENTS.md, CLAUDE.md, a Claude Code skill holding
-// the full API reference, one path-scoped rule per binding language, and
+// the full API reference, a "rosetta" skill saying how the bindings are made
+// (manifest, annotations, rosetta_gen), one path-scoped rule per binding
+// language, and
 // .mcp.json when an "mcp" target exists. Part of the generate pipeline
 // (included by inline/generate.hxx after the other backends); the
 // implementation lives in inline/agents.hxx.
@@ -14,6 +16,8 @@
 // header — it relies on Backend / GenContext from <rosetta/generate.h>.
 
 #pragma once
+
+#include <rosetta/agents_guide.h>
 
 #include <map>
 #include <string>

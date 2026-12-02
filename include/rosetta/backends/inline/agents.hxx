@@ -12,6 +12,9 @@
 //   CLAUDE.md                          "@AGENTS.md" + Claude Code notes
 //   .claude/skills/<lib>-api/SKILL.md  the API reference as a skill, whose
 //   .claude/skills/<lib>-api/reference.md   body loads only on demand
+//   .claude/skills/rosetta/SKILL.md    how the bindings are made: the pipeline,
+//                                      the manifest, annotations, commands,
+//                                      recipes and failures
 //   .claude/rules/<lib>-<lang>.md      how to load and call each binding,
 //                                      scoped by `paths:` to its source files
 //   .mcp.json                          the "mcp" target's server, if any
@@ -538,14 +541,51 @@ namespace rosetta {
 
             // --- the documents -------------------------------------------
 
+            using agents_guide::ManifestEntry;
+            constexpr const char *kRosettaSkill = agents_guide::kSkill;
+
+            // The manifest's classes / functions. Empty when the file is
+            // missing or not plain JSON (a preset supplies them, say) — the
+            // skill then simply has no table.
+            inline std::vector<ManifestEntry> manifest_entries(const std::filesystem::path &p) {
+                std::vector<ManifestEntry> out;
+                if (p.empty() || !std::filesystem::exists(p)) {
+                    return out;
+                }
+                try {
+                    JValue m = JParser{slurp(p)}.document();
+                    for (const char *kind : {"classes", "functions"}) {
+                        const JValue *list = m.find(kind);
+                        if (!list || list->kind != JValue::Array) {
+                            continue;
+                        }
+                        for (auto e : list->items) {
+                            auto str = [&](const char *k) {
+                                const JValue *v = e.find(k);
+                                return v && v->kind == JValue::String ? v->text : std::string();
+                            };
+                            out.push_back({kind[0] == 'c' ? "class" : "function", str("name"),
+                                           str("header"), str("annotations"), str("expose")});
+                        }
+                    }
+                } catch (const std::exception &) {
+                    out.clear();
+                }
+                return out;
+            }
+
             struct Doc {
                 const GenContext                  &c;
                 std::filesystem::path              dir; // where the files land
                 std::string                        lib, skill, manifest, bindings, stamp;
+                std::string                        tool = "rosetta_gen"; // as the agent runs it
+                std::string                        gen;  // the generator project, as the agent reads it
+                std::string                        docs; // rosetta's docs/, ending in '/'
                 std::vector<const TargetSpec *>    others; // every target but this one
                 const TargetSpec                  *mcp = nullptr;
                 std::map<std::string, std::string> usage;  // lang -> README usage
                 std::map<std::string, std::string> wheels; // lang -> wheel dir, as the agent reads it
+                std::vector<ManifestEntry>         entries; // the manifest's classes / functions
             };
 
             inline std::string agents_md(const Doc &d) {
@@ -574,10 +614,25 @@ namespace rosetta {
                      "`rosetta_gen --api-diff`.\n\n";
 
                 s += "## Regenerate and build\n\n```sh\n";
-                s += "rosetta_gen --build " + d.manifest + "                 # every target\n";
-                s += "rosetta_gen --build " + d.manifest + " --only <target> # one target\n";
-                s += "rosetta_gen --api-diff <previous api.json> " + d.bindings +
+                s += d.tool + " --build " + d.manifest + "                 # every target\n";
+                s += d.tool + " --build " + d.manifest + " --only <target> # one target\n";
+                s += d.tool + " --api-diff <previous api.json> " + d.bindings +
                      "/api.json  # what a change breaks\n```\n\n";
+
+                s += "## How the bindings are made\n\n";
+                s += "`" + d.manifest +
+                     "` names the headers, the classes and functions to bind, and the targets. "
+                     "`rosetta_gen --build` compiles a generator with a C++26 reflection "
+                     "compiler (clang-p2996, else GCC 16+) into `" +
+                     d.gen +
+                     "/`; the generator reads the headers — their doc comments and rosetta "
+                     "annotations included — and writes one project per target under `" +
+                     d.bindings +
+                     "/`, which `--build` then compiles with a stock toolchain. To bind a new "
+                     "class or function, rename one, document or constrain a member, add a "
+                     "target, or fix a failed generation, use the `" +
+                     std::string(kRosettaSkill) + "` skill (`.claude/skills/" + kRosettaSkill +
+                     "/SKILL.md`).\n\n";
 
                 s += "## Bindings\n\n| Target | Module | Folder | Notes |\n|---|---|---|---|\n";
                 for (const auto *t : d.others) {
@@ -694,10 +749,12 @@ namespace rosetta {
                          "`call_method`, `inspect_object`, `set_fields`, `release_object`; "
                          "`run_script` (Lua) batches a loop into one call when the server was "
                          "built with it. Use it to check real values and behaviour before "
-                         "committing code that depends on them. Build it first: "
-                         "`rosetta_gen --build " +
-                         d.manifest + " --only mcp`.\n";
+                         "committing code that depends on them. Build it first: `" +
+                         d.tool + " --build " + d.manifest + " --only mcp`.\n";
                 }
+                s += "- To change what is bound or how (the manifest, annotations, targets), or "
+                     "when a generation or a build fails, use the `" +
+                     std::string(kRosettaSkill) + "` skill.\n";
                 return s;
             }
 
@@ -839,6 +896,26 @@ namespace rosetta {
                 return s;
             }
 
+            // How the bindings are made and maintained — the text is shared
+            // with `rosetta_gen --agents-guide` (<rosetta/agents_guide.h>);
+            // this fills in the project.
+            inline std::string rosetta_md(const Doc &d) {
+                agents_guide::Facts f;
+                f.lib        = d.lib;
+                f.manifest   = d.manifest;
+                f.tool       = d.tool;
+                f.gen        = d.gen;
+                f.bindings   = d.bindings;
+                f.docs       = d.docs;
+                f.cpp26_root = d.c.cpp26_root;
+                f.stamp      = d.stamp;
+                f.entries    = d.entries;
+                for (const auto *t : d.others) {
+                    f.targets.push_back({t->lang, t->name});
+                }
+                return agents_guide::skill_md(f);
+            }
+
             inline std::string rule_md(const Doc &d, const TargetSpec &t) {
                 std::string s = "---\npaths:\n";
                 for (const auto &g : rule_globs(t.lang)) {
@@ -849,7 +926,7 @@ namespace rosetta {
                 const auto w = d.wheels.find(t.lang);
                 s += "The " + t.lang + " binding of `" + d.lib + "` is the module `" + t.name +
                      "`, generated into `" + d.bindings + "/" + t.lang +
-                     "/` (build it with `rosetta_gen --build " + d.manifest + " --only " + t.lang +
+                     "/` (build it with `" + d.tool + " --build " + d.manifest + " --only " + t.lang +
                      "`)." + (w == d.wheels.end() ? " Commands below run from that folder." : "") +
                      " The API is in the `" + d.skill + "` skill; names match the C++ ones.\n\n";
                 if (w != d.wheels.end()) {
@@ -858,7 +935,7 @@ namespace rosetta {
                     std::string dist = t.name;
                     std::replace(dist.begin(), dist.end(), '-', '_');
                     s += "## Install\n\nThe module ships as a wheel, built into `" + w->second +
-                         "/` by `rosetta_gen --build " + d.manifest + " --only " + t.lang +
+                         "/` by `" + d.tool + " --build " + d.manifest + " --only " + t.lang +
                          "`. Install it into the Python you run scripts with:\n\n```sh\n"
                          "python3 -m pip install --force-reinstall " +
                          w->second + "/" + dist + "-*.whl\n```\n\nThen `import " + t.name +
@@ -927,6 +1004,29 @@ namespace rosetta {
                                             : rel(std::filesystem::path(c.manifest), d.dir);
             d.stamp    = std::string("<!-- ") + kStamp + " from " + d.manifest +
                       " — do not edit by hand; regenerate instead. -->\n";
+            const std::filesystem::path manifest_dir =
+                c.manifest.empty() ? std::filesystem::absolute(c.out_dir).parent_path()
+                                   : std::filesystem::absolute(c.manifest).parent_path();
+            d.gen     = rel((manifest_dir / "gen").lexically_normal(), d.dir);
+            d.entries = manifest_entries(c.manifest.empty() ? std::filesystem::path()
+                                                            : std::filesystem::path(c.manifest));
+            // rosetta's checkout, from its include/: the tool is built into its
+            // bin/, and its docs/ are the reference the skill points to.
+            d.docs = agents_guide::kGithubDocs;
+            if (!c.rosetta_include.empty()) {
+                std::filesystem::path inc = std::filesystem::absolute(c.rosetta_include).lexically_normal();
+                if (inc.filename().empty()) {
+                    inc = inc.parent_path();
+                }
+                const std::filesystem::path root = inc.parent_path();
+                d.tool = rel(root / "bin" / "rosetta_gen", d.dir);
+                if (d.tool.find('/') == std::string::npos) {
+                    d.tool = "./" + d.tool; // a bare name would be looked up on PATH
+                }
+                if (std::filesystem::exists(root / "docs" / "MANIFEST.md")) {
+                    d.docs = rel(root / "docs", d.dir) + "/";
+                }
+            }
             if (c.targets) {
                 for (const auto &t : *c.targets) {
                     if (t.lang == "agents") {
@@ -952,6 +1052,7 @@ namespace rosetta {
             out["CLAUDE.md"]                                   = claude_md(d);
             out[".claude/skills/" + d.skill + "/SKILL.md"]     = skill_md(d);
             out[".claude/skills/" + d.skill + "/reference.md"] = reference_md(d);
+            out[std::string(".claude/skills/") + kRosettaSkill + "/SKILL.md"] = rosetta_md(d);
             for (const auto *t : d.others) {
                 if (!rule_globs(t->lang).empty()) {
                     out[".claude/rules/" + d.lib + "-" + t->lang + ".md"] = rule_md(d, *t);

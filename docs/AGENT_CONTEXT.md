@@ -33,6 +33,7 @@ AGENTS.md                              read by most coding agents
 CLAUDE.md                              "@AGENTS.md" + Claude Code notes
 .claude/skills/<lib>-api/SKILL.md      the API reference, as a skill …
 .claude/skills/<lib>-api/reference.md  … whose body is loaded only on demand
+.claude/skills/rosetta/SKILL.md        how the bindings are made: manifest, annotations, rosetta_gen
 .claude/rules/<lib>-<lang>.md          one per binding language, `paths:`-scoped
 .mcp.json                              the `mcp` target's server, if there is one
 ```
@@ -51,6 +52,22 @@ The split follows how [Claude Code loads memory](https://code.claude.com/docs/en
   `destructive` / `since` notes, enums, free functions. Its description is
   always visible to the agent, but the body loads only when a task needs it,
   so a 300-class library costs nothing up front.
+- **The `rosetta` skill** is for maintaining the bindings rather than using
+  them: how the pipeline runs (manifest → generator built with clang-p2996 →
+  one project per target), this project's files (the manifest, the
+  `rosetta_gen` binary found from `rosetta_include`, `gen/`, `bindings/`, the
+  targets, and the manifest's classes / functions with their headers and
+  side-cars), the commands, the manifest keys, doc comments and annotations
+  (inline and side-car keys), recipes (bind a class, an overload, rename,
+  add a target, check an API change) and what to do when a generation or a
+  build fails. `AGENTS.md` summarizes the pipeline in a paragraph and sends
+  the agent there; like the API skill, its body loads only when a task needs
+  it. Its references point at rosetta's `docs/` when the checkout has them,
+  else at GitHub. Its text lives in `include/rosetta/agents_guide.h`, which
+  needs no reflection, so `rosetta_gen --agents-guide [dir]` writes the same
+  guide, without the project parts, for a project with no manifest yet
+  (rosetta's `agents/` folder is that output; see
+  [ROSETTA_GEN.md](ROSETTA_GEN.md#--agents-guide-the-rosetta-guide-for-coding-agents)).
 - **The rules** say how to load and call each binding. They are the README's
   *Use* / *Run* section of that backend, plus what that target skipped, with
   `paths:` frontmatter (`**/*.py` for python / nanobind, `**/*.lua` for lua, …)
