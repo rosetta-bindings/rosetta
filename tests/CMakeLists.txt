@@ -439,6 +439,14 @@ target_compile_options(sharding PRIVATE ${ROSETTA_ANNOTATION_FLAGS})
 target_link_libraries(sharding PRIVATE GTest::gtest_main)
 gtest_discover_tests(sharding)
 
+# python-wasm: the python target's pybind11 source plus an emscripten project
+# linking it statically into CPython for wasm32-emscripten.
+add_executable(python_wasm python_wasm.cpp)
+target_include_directories(python_wasm PRIVATE ${CMAKE_SOURCE_DIR}/../include)
+target_compile_options(python_wasm PRIVATE ${ROSETTA_ANNOTATION_FLAGS})
+target_link_libraries(python_wasm PRIVATE GTest::gtest_main)
+gtest_discover_tests(python_wasm)
+
 # Signal members (rosetta/signal.h): the walk records them as GenSignal, the
 # wasm / node backends bind each as `on<Name>(fn)` through an emitted connect
 # thunk, the TypeScript declarations follow.

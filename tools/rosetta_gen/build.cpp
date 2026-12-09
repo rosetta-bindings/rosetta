@@ -258,7 +258,8 @@ static int run_build(const BuildOptions &opt) {
                 build += " -- " + q("--CDCLANG_P2996_ROOT=" + opt.p2996_root);
             }
             attempt(lang, run_cmd("npm install", dir) == 0 && run_cmd(build, dir) == 0);
-        } else if (lang == "wasm") {
+        } else if (lang == "wasm" || lang == "python-wasm") {
+            // python-wasm's first configure also cross-builds CPython (minutes).
             if (!have_tool("emcc")) {
                 record(lang, "SKIPPED (emcc not found — activate emsdk)");
                 continue;

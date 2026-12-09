@@ -20,7 +20,7 @@ This project exposes a C++ library to other languages with [rosetta](https://git
 
 ## Commands
 
-`rosetta_gen` lives in the `bin/` folder of the rosetta checkout (`extern/rosetta/bin/rosetta_gen` in a project made by `rosetta_gen --init` or `tools/rosetta_init.py`).
+`rosetta_gen` lives in the `bin/` folder of the rosetta checkout (`extern/rosetta/bin/rosetta_gen` in a project made by `rosetta_gen --init` or `tools/rosetta_init.py`). No checkout yet: the skill's *Starting from nothing* gives the bootstrap `CMakeLists.txt` that fetches rosetta and builds the tool.
 
 ```sh
 rosetta_gen --init manifest.json ./src            # starter manifest from a source scan

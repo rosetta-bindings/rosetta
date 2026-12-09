@@ -33,6 +33,56 @@ namespace rosetta {
 
         constexpr const char *kGithubDocs = "https://github.com/rosetta-bindings/rosetta/blob/main/docs/";
 
+        // The bootstrap CMakeLists.txt that `rosetta_gen --init` writes beside the
+        // manifest ("@NAME@" is the module name). The generic guide quotes it, so
+        // an agent without a rosetta checkout can start a project from it.
+        constexpr const char *kBootstrapCMakeLists = R"CMAKE(# -------------------------------------------------------------------
+# Bootstrap only: fetches rosetta into extern/ and builds the
+# rosetta_gen tool (-> extern/rosetta/bin/rosetta_gen). The bindings
+# themselves are NOT built here — see README.md
+# (rosetta_gen -> generator -> per-language projects under bindings/).
+#
+#   cmake -B build && cmake --build build --parallel
+# -------------------------------------------------------------------
+cmake_minimum_required(VERSION 3.28)
+project(@NAME@-rosetta VERSION 1.0 LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS ON)
+set(CMAKE_EXPORT_COMPILE_COMMANDS on)
+
+include(FetchContent)
+
+# ----------------------------------------------------------------------------
+# ROSETTA library — fetched into extern/ (sources only; the manifest's
+# "rosetta_include" points to extern/rosetta/include). An existing
+# checkout (or a symlink to a local working copy) is left untouched.
+# ----------------------------------------------------------------------------
+if(NOT EXISTS ${CMAKE_SOURCE_DIR}/extern/rosetta/include/rosetta/generate.h)
+    message(STATUS "Fetching Rosetta library...")
+    FetchContent_Declare(
+        rosetta
+        GIT_REPOSITORY https://github.com/rosetta-bindings/rosetta.git
+        GIT_TAG        main
+        GIT_SHALLOW    TRUE
+        SOURCE_DIR ${CMAKE_SOURCE_DIR}/extern/rosetta
+        BINARY_DIR ${CMAKE_BINARY_DIR}/extern/rosetta-build
+    )
+    FetchContent_Populate(rosetta)
+endif()
+
+# The rosetta_gen code generator lives in tools/ and has its own standalone
+# CMakeLists.txt — build it as a subdirectory. Its binary always lands in
+# <rosetta>/bin, i.e. extern/rosetta/bin/rosetta_gen.
+# NOTE: rosetta_gen requires CMake >= 3.28.
+message(STATUS "Building rosetta_gen tool...")
+add_subdirectory(
+    ${CMAKE_SOURCE_DIR}/extern/rosetta/tools/rosetta_gen
+    ${CMAKE_BINARY_DIR}/extern/rosetta_gen-build
+)
+)CMAKE";
+
         // One bound entry of the manifest, as written.
         struct ManifestEntry {
             std::string kind; // "class" | "function"
@@ -109,15 +159,36 @@ namespace rosetta {
                  "reflection alone binds a class.\n\n";
 
             if (generic) {
-                s += "## Getting the tool\n\n";
-                s += "`rosetta_gen` is a plain C++17 program (no reflection). It is built once into "
-                     "`<rosetta>/bin/rosetta_gen`:\n\n```sh\n"
-                     "cmake -G Ninja -S tools/rosetta_gen -B tools/rosetta_gen/build   # from a rosetta checkout\n"
-                     "cmake --build tools/rosetta_gen/build\n```\n\n";
-                s += "A project started with `rosetta_gen --init` (or `python3 tools/rosetta_init.py "
-                     "--dir my_lib/rosetta --name my_lib`) gets a bootstrap `CMakeLists.txt` that "
-                     "fetches rosetta into `extern/` and builds the tool: `cmake -B build && cmake "
-                     "--build build` → `extern/rosetta/bin/rosetta_gen`.\n\n";
+                s += "## Starting from nothing\n\n";
+                s += "Without a rosetta checkout, the binding project fetches one into `extern/` "
+                     "and builds the tool from it. Building `rosetta_gen` and `--init` need only "
+                     "Git, CMake 3.28+ and a C++17 compiler; the reflection compiler (below) is "
+                     "needed from the first `--build` on.\n\n";
+                s += "1. Pick the binding project's folder: the one that will hold `manifest.json`. "
+                     "If it already holds the library's own `CMakeLists.txt`, use a subfolder "
+                     "(`rosetta/`) instead; never replace the library's build. Paths in the "
+                     "manifest are relative to it.\n";
+                s += "2. Write this `CMakeLists.txt` there, with the library's name for `my_lib`:\n\n"
+                     "```cmake\n";
+                std::string cmake = kBootstrapCMakeLists;
+                for (auto p = cmake.find("@NAME@"); p != std::string::npos; p = cmake.find("@NAME@", p)) {
+                    cmake.replace(p, 6, "my_lib");
+                }
+                s += cmake + "```\n\n";
+                s += "3. Build the tool, from that folder: `cmake -B build && cmake --build build "
+                     "--parallel` → `extern/rosetta/bin/rosetta_gen`.\n";
+                s += "4. Write the starter manifest from a scan of the headers: "
+                     "`extern/rosetta/bin/rosetta_gen --init manifest.json <headers dir>`. It also "
+                     "writes a `.gitignore` (which ignores `extern/`, `build/`, `gen/` and "
+                     "`bindings/`) and a `README.md`, keeping any that exist; add those entries "
+                     "to an existing `.gitignore` yourself.\n";
+                s += "5. Review the manifest (see *The manifest*): the scan is heuristic. Keep "
+                     "the classes and functions to bind, set `targets`, and add `user_sources` "
+                     "or `user_lib` when the library is not header-only.\n";
+                s += "6. Generate and build: `extern/rosetta/bin/rosetta_gen --build manifest.json`.\n\n";
+                s += "To work on rosetta itself instead, build the tool from its checkout: "
+                     "`cmake -G Ninja -S tools/rosetta_gen -B tools/rosetta_gen/build && cmake "
+                     "--build tools/rosetta_gen/build` → `<rosetta>/bin/rosetta_gen`.\n\n";
                 s += "The reflection compiler is the clang-p2996 fork at the manifest's "
                      "`cpp26_root` (default `$HOME/devs/c++/clang-p2996/build`, override with "
                      "`--clang-p2996-root`); without it, the default compiler must be GCC 16+.\n\n";
@@ -363,7 +434,9 @@ namespace rosetta {
             s += "## Commands\n\n";
             s += "`rosetta_gen` lives in the `bin/` folder of the rosetta checkout "
                  "(`extern/rosetta/bin/rosetta_gen` in a project made by `rosetta_gen --init` or "
-                 "`tools/rosetta_init.py`).\n\n```sh\n";
+                 "`tools/rosetta_init.py`). No checkout yet: the skill's *Starting from nothing* "
+                 "gives the bootstrap `CMakeLists.txt` that fetches rosetta and builds the "
+                 "tool.\n\n```sh\n";
             s += "rosetta_gen --init manifest.json ./src            # starter manifest from a source scan\n";
             s += "rosetta_gen --build manifest.json                 # generate and build every target\n";
             s += "rosetta_gen --build manifest.json --only python   # build one target\n";

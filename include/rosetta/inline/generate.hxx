@@ -3685,6 +3685,7 @@ endif()
 // GUI backends below depend on none of them.
 #include <rosetta/backends/python.h>
 #include <rosetta/backends/inline/signals.hxx>
+#include <rosetta/backends/python_wasm.h>
 #include <rosetta/backends/csharp.h>
 #include <rosetta/backends/dynamic.h>
 #include <rosetta/backends/java.h>
@@ -3714,6 +3715,7 @@ namespace rosetta {
         static std::map<std::string, std::shared_ptr<Backend>> reg = [] {
             std::map<std::string, std::shared_ptr<Backend>> m;
             m["python"]         = std::make_shared<backend::Python>();
+            m["python-wasm"]    = std::make_shared<backend::PythonWasm>();
             m["nanobind"]       = std::make_shared<backend::Nanobind>();
             m["node"]           = std::make_shared<backend::Node>();
             m["wasm"]           = std::make_shared<backend::Wasm>();

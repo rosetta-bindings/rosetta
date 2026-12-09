@@ -99,6 +99,7 @@ runs, in order:
 | `python`, `nanobind`, `rest`, `json`, `lua`, `imgui`, … | plain `cmake` configure + build |
 | `node` | `npm install` + `npm run build` |
 | `wasm` | `emcmake cmake` + `cmake --build` |
+| `python-wasm` | `emcmake cmake` + `cmake --build`; the first configure also cross-builds CPython (minutes) |
 | `julia` | `cmake` (locates JlCxx by running `julia`) |
 | `csharp` | `cmake`, then `dotnet build` as a second stage |
 | `java` | `cmake`, then `mvn package` as a second stage |

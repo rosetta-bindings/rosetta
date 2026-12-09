@@ -425,7 +425,7 @@ namespace rosetta {
             // The files a binding's rule applies to. Empty ⇒ no rule
             // (documentation / schema targets, REST, MCP, agents).
             inline std::vector<std::string> rule_globs(const std::string &lang) {
-                if (lang == "python" || lang == "nanobind") {
+                if (lang == "python" || lang == "nanobind" || lang == "python-wasm") {
                     return {"**/*.py", "**/*.pyi", "**/*.ipynb"};
                 }
                 if (lang == "node" || lang == "wasm") {
@@ -458,7 +458,9 @@ namespace rosetta {
             // The language a user names when asking for code ("write a Python
             // script"), which is not the backend's name ("nanobind").
             inline std::string language(const std::string &lang) {
-                if (lang == "python" || lang == "nanobind") return "Python";
+                if (lang == "python" || lang == "nanobind" || lang == "python-wasm") {
+                    return "Python";
+                }
                 if (lang == "node" || lang == "wasm") return "JavaScript";
                 if (lang == "typescript") return "TypeScript";
                 if (lang == "lua") return "Lua";

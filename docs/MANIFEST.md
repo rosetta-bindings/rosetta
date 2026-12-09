@@ -1313,7 +1313,7 @@ forces `-fwasm-exceptions` on every object. One top-level `user_lib` /
 | `compile_options` | Extra compiler flags for this target's binding (`target_compile_options`) — the compile-side twin of `link_options`. |
 | `user_include` | Include dirs **prepended** to the top-level ones for this target, so its copy of a per-platform header wins the lookup. |
 | `user_lib` | Same schema as the top-level key; **replaces** it for this target. The generator driver keeps linking the top-level list — it runs on the host. |
-| `exceptions` | `wasm` targets only: `"js"` (emscripten's JS exception model, the default) or `"wasm"` (native `-fwasm-exceptions` on compile **and** link, and `-sDISABLE_EXCEPTION_CATCHING=0` removed — emcc rejects the two together). Every object of a wasm link must agree, so a library built one way cannot be linked into a module built the other. |
+| `exceptions` | `wasm` and `python-wasm` targets only. On `python-wasm` it overrides the default, which follows CPython's own build. `"js"` (emscripten's JS exception model, the default) or `"wasm"` (native `-fwasm-exceptions` on compile **and** link, and `-sDISABLE_EXCEPTION_CATCHING=0` removed — emcc rejects the two together). Every object of a wasm link must agree, so a library built one way cannot be linked into a module built the other. |
 
 ### Available `lang` values
 

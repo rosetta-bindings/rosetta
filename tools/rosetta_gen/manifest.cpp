@@ -631,11 +631,14 @@ Manifest load(const fs::path &manifest_path) {
             }
             if (t.contains("exceptions")) {
                 e.exceptions = t.at("exceptions").get<std::string>();
-                if (e.lang != "wasm") {
+                if (e.lang != "wasm" && e.lang != "python-wasm") {
                     throw std::runtime_error(
                         "\"exceptions\" selects the WebAssembly exception model and only a "
-                        "\"wasm\" target takes it (got it on \"" + e.lang + "\")");
+                        "\"wasm\" or \"python-wasm\" target takes it (got it on \"" + e.lang +
+                        "\")");
                 }
+                // python-wasm follows CPython's own build by default ("auto"); a
+                // value here forces a model instead.
                 if (e.exceptions != "js" && e.exceptions != "wasm") {
                     throw std::runtime_error(
                         "a wasm target's \"exceptions\" must be \"js\" (emscripten's JS-based "

@@ -108,22 +108,23 @@ In a manifest-driven build you don't write that by hand: add an `"annotations": 
 | 3   | **Node**  — N-API native addon                                                                                                                      |   ✅   |
 | 4   | **Julia** — CxxWrap.jl / jlcxx shared module, `std::vector` included                                                                              |   ✅   |
 | 5   | **WebAssembly** (`wasm`) — Emscripten/embind module                                                                                                         |   ✅   |
-| 6   | **Lua**  — sol2 module, `require`-able (off-the-shelf C++17)                                                                                         |   ✅   |
-| 7   | **C#** (`csharp`) — native C-ABI shared library + handle-backed P/Invoke wrappers                                                                           |   ✅   |
-| 8   | **Java**  — native C-ABI + handle-backed FFM wrappers                                                                                               |   ✅   |
-| 9   | **Qt Widgets**  — generated property/method inspector via `runtime/qt_widgets.h`                                                                      |   ✅   |
-| 10  | **QML**  — fills a generic `ReflectedObject` explicitly                                                                                              |   ✅   |
-| 11  | **Dear ImGui**  — immediate-mode inspector app (GLFW + OpenGL3, auto-fetched)                                                                      |   ✅   |
-| 12  | **REST**  — cpp-httplib JSON server + generated browser client                                                                                      |   —   |
-| 13  | **OpenAPI**  — OpenAPI 3.1 spec describing the REST surface                                                                                      |   ✅   |
-| 14  | **JSON** — reflection-based nlohmann (de)serialization (`visitors/json.h`)                                                                                  |   —   |
-| 15  | **TypeScript**  — ambient `.d.ts` type declarations                                                                                           |   ✅   |
-| 16  | **Markdown**  — API reference document                                                                                                          |   ✅   |
-| 17  | **HTML**  — self-contained, styled API reference page                                                                                               |   ✅   |
-| 18  | **ParaView**  — Server Manager XML for a plugin                                                                                                 |   ✅   |
-| 19  | **Dynamic**  — the IR as runtime *data*: a `MetaClass` per type + one thunk per member, queried and called by name ([details](examples/dynamic)) |   ✅   |
-| 20  | **MCP**  — a Model Context Protocol server: an LLM agent (Claude Code, Claude Desktop, …) creates, inspects and drives your C++ objects through generic tools ([design](docs/MCP.md)) |   ✅   |
-| 21  | **Agents** (`agents`) — `AGENTS.md`, `CLAUDE.md`, a Claude Code skill with the API reference, per-language rules and `.mcp.json` for coding agents ([design](docs/AGENT_CONTEXT.md)) |   ✅   |
+| 6   | **Python in the browser** (`python-wasm`) — the pybind11 module linked statically into CPython built for wasm32-emscripten ([details](docs/PYTHON_WASM.md)) |   ✅   |
+| 7   | **Lua**  — sol2 module, `require`-able (off-the-shelf C++17)                                                                                         |   ✅   |
+| 8   | **C#** (`csharp`) — native C-ABI shared library + handle-backed P/Invoke wrappers                                                                           |   ✅   |
+| 9   | **Java**  — native C-ABI + handle-backed FFM wrappers                                                                                               |   ✅   |
+| 10  | **Qt Widgets**  — generated property/method inspector via `runtime/qt_widgets.h`                                                                      |   ✅   |
+| 11  | **QML**  — fills a generic `ReflectedObject` explicitly                                                                                              |   ✅   |
+| 12  | **Dear ImGui**  — immediate-mode inspector app (GLFW + OpenGL3, auto-fetched)                                                                      |   ✅   |
+| 13  | **REST**  — cpp-httplib JSON server + generated browser client                                                                                      |   —   |
+| 14  | **OpenAPI**  — OpenAPI 3.1 spec describing the REST surface                                                                                      |   ✅   |
+| 15  | **JSON** — reflection-based nlohmann (de)serialization (`visitors/json.h`)                                                                                  |   —   |
+| 16  | **TypeScript**  — ambient `.d.ts` type declarations                                                                                           |   ✅   |
+| 17  | **Markdown**  — API reference document                                                                                                          |   ✅   |
+| 18  | **HTML**  — self-contained, styled API reference page                                                                                               |   ✅   |
+| 19  | **ParaView**  — Server Manager XML for a plugin                                                                                                 |   ✅   |
+| 20  | **Dynamic**  — the IR as runtime *data*: a `MetaClass` per type + one thunk per member, queried and called by name ([details](examples/dynamic)) |   ✅   |
+| 21  | **MCP**  — a Model Context Protocol server: an LLM agent (Claude Code, Claude Desktop, …) creates, inspects and drives your C++ objects through generic tools ([design](docs/MCP.md)) |   ✅   |
+| 22  | **Agents** (`agents`) — `AGENTS.md`, `CLAUDE.md`, a Claude Code skill with the API reference, per-language rules and `.mcp.json` for coding agents ([design](docs/AGENT_CONTEXT.md)) |   ✅   |
 
 > New backends register without touching the generator, thanks to the visitor pattern — see [EXTENDING_BACKEND](docs/EXTENDING_BACKEND.md).
 > **C++26** = targets generated against the reflection toolchain.

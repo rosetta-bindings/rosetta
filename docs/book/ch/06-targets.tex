@@ -47,6 +47,8 @@ need the C++26 toolchain to build.
 \lang{nanobind}   & nanobind extension module & off-the-shelf compiler \\
 \lang{node}       & N-API native addon & off-the-shelf compiler \\
 \lang{wasm}       & Emscripten / embind module & off-the-shelf emsdk \\
+\lang{python-wasm} & pybind11 module built into CPython-wasm
+  (Section~\ref{sec:pythonwasm}) & emsdk + CPython's wasm build \\
 \lang{qt}         & Qt Widgets property/method inspector & off-the-shelf compiler + Qt 6 \\
 \lang{qml}        & QML / QtQuick inspector & off-the-shelf compiler + Qt 6 \\
 \lang{imgui}      & Dear ImGui inspector app (GLFW + OpenGL3, auto-fetched) & off-the-shelf compiler \\
@@ -278,6 +280,244 @@ Two things worth knowing:
     \code{cp312} wheel.
 \end{itemize}
 
+\section{Python in the browser}
+\label{sec:pythonwasm}
+
+\lang{wasm} gives the browser your classes as JavaScript objects. Sometimes the
+browser should get \emph{Python} instead: a notebook-like page, a teaching tool,
+a demo where the user types the same script they would run on their desktop.
+The \lang{python-wasm} target does that. It puts the bound library inside a
+CPython that runs in the browser (or under node), so the page can run
+\code{import person\_py} and use the module exactly as on a native install.
+
+\begin{lstlisting}[style=json]
+"targets": [
+  { "lang": "python",      "name": "person_py" },
+  { "lang": "python-wasm", "name": "person_py" }
+]
+\end{lstlisting}
+
+\subsection*{What it does}
+
+\lang{python-wasm} writes \emph{no new binding code}. Its
+\code{auto\_pybind*.cpp} is the \lang{python} target's source, byte for byte.
+What it adds is the build around that source: an Emscripten CMake project that
+compiles the pybind11 code with emsdk and links it \textbf{statically} into a
+CPython cross-built for \code{wasm32-emscripten}.
+
+\begin{center}
+\begin{tikzpicture}[
+  node distance=5mm,
+  b/.style={draw,rounded corners=2pt,align=center,font=\scriptsize,inner sep=4pt,text width=27mm,minimum height=9mm},
+  gen/.style={b,fill=black!4,draw=black!35,dashed},
+  tool/.style={b,fill=orange!8,draw=rosettaorange},
+  fin/.style={b,fill=green!7,draw=green!45!black},
+  arr/.style={-{Stealth[length=2mm]},draw=black!55,font=\scriptsize}
+]
+\node[gen] (src) {\texttt{auto\_pybind.cpp}\\\scriptsize same as \lang{python}};
+\node[tool,right=9mm of src] (lib) {\texttt{libperson\_py.a}\\\scriptsize emcc, \texttt{-fPIC}};
+\node[fin,right=9mm of lib] (app) {\texttt{app.mjs} + \texttt{.wasm}\\+ \texttt{.data} (stdlib)};
+\node[tool,below=8mm of app] (cpy) {CPython\\\scriptsize \texttt{wasm32-emscripten}};
+\node[gen,below=8mm of lib] (inittab) {\texttt{inittab.cpp}\\\scriptsize registers the module};
+\draw[arr] (src) -- (lib);
+\draw[arr] (lib) -- (app);
+\draw[arr] (cpy) -- node[right]{link line, stdlib} (app);
+\draw[arr] (inittab) -- (lib);
+\end{tikzpicture}
+\end{center}
+
+The generated \code{bindings/python-wasm/} holds:
+
+\begin{center}
+\small
+\begin{tabular}{@{}lL{9.4cm}@{}}
+\toprule
+\textbf{File} & \textbf{What} \\
+\midrule
+\code{auto\_pybind*.cpp} & the \lang{python} target's source, unchanged \\
+\code{CMakeLists.txt} & fetches and cross-builds CPython, reads its link line,
+  builds the binding as a static library, defines
+  \code{rosetta\_python\_wasm()}, builds a default interpreter \\
+\code{inittab.cpp} & registers \code{PyInit\_<lib>} as a built-in module \\
+\code{python\_main.cpp}, \code{run.mjs} & the default interpreter
+  (\code{Py\_BytesMain}) and its node runner \\
+\code{printvar.mk}, \code{stage\_stdlib.py} & read one variable out of
+  CPython's \code{Makefile}; copy a trimmed standard library for
+  \code{--preload-file} \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\subsection*{How it works}
+
+Three facts about CPython on Emscripten shape the whole target.
+
+\begin{description}[leftmargin=0cm,style=nextline,font=\normalfont\itshape]
+  \item[There is no \code{dlopen}.] A native Python finds \code{person\_py.so}
+    on disk and loads it. CPython's Emscripten build cannot, so there is no
+    wheel and no \code{micropip}: the module is \emph{compiled into the
+    interpreter}, as a built-in like \code{sys} or \code{math}. This is not
+    Pyodide; in exchange, it needs nothing but CPython's own build.
+  \item[Built-ins are registered before \code{Py\_Initialize}.] CPython looks
+    built-in modules up in its \emph{inittab}, which may only grow before the
+    interpreter starts. \code{inittab.cpp} calls
+    \code{PyImport\_AppendInittab("person\_py", \&PyInit\_person\_py)} from a
+    static initializer, which runs before \code{main()}. It is an
+    \code{INTERFACE} source of the binding library, so every host that links
+    the library compiles it in --- and its reference to \code{PyInit\_person\_py}
+    is what pulls the binding out of the static archive. A host never names the
+    module itself.
+  \item[The host must link what \code{python.mjs} links.] CPython's own link
+    line --- \code{PY\_CORE\_LDFLAGS}, \code{LINKFORSHARED}, \code{LIBS},
+    \code{MODLIBS}, \ldots\ --- lives in its generated \code{Makefile}. The
+    generated CMake reads those variables out with \code{printvar.mk} instead
+    of hard-coding a list that drifts with every CPython release.
+\end{description}
+
+The standard library rides along as an Emscripten \code{.data} package,
+preloaded at \code{/lib/python3.14}, which is where CPython's compiled-in prefix
+looks for it. \code{stage\_stdlib.py} trims it first (tests, \code{idlelib},
+\code{tkinter}, \ldots) so the browser downloads less.
+
+\begin{warn}
+CPython 3.14 is linked as an Emscripten \code{MAIN\_MODULE}, so every object in
+the final link must be position independent. The generated project adds
+\code{-fPIC} to the binding and to \field{user\_sources}; a prebuilt
+\field{user\_lib} archive must be compiled with \code{-fPIC} too. The exception
+model must also match CPython's: \code{ROSETTA\_CPYTHON\_EXCEPTIONS=auto} (the
+default) reads it from CPython's build.
+\end{warn}
+
+\subsection*{Building and trying it}
+
+\begin{lstlisting}[style=sh]
+source <emsdk>/emsdk_env.sh        # the emsdk CPython's build asks for
+cd bindings/python-wasm
+emcmake cmake -S . -B build        # first time: fetches + builds CPython (minutes)
+cmake --build build
+node build/run.mjs -c "import person_py; print(person_py.Person('Ada', 36).name)"
+\end{lstlisting}
+
+\code{rosetta\_gen --build} does the same, and skips the target when
+\code{emcc} is not on \code{PATH}. The CPython checkout is reused across
+builds; point \code{-DCPYTHON\_DIR=} at an existing one to share its wasm
+build between projects. \code{ROSETTA\_CPYTHON\_TAG} (default
+\code{v3.14.10}) picks the version fetched.
+
+The stand-alone build produces \code{person\_py\_python.mjs}: CPython's plain
+\code{main}, with the module built in. \code{run.mjs} runs it under node like a
+\code{python} command, with the host's directories mounted so that
+\code{node run.mjs script.py} reads \code{script.py} from disk.
+
+\subsection*{Example: a Python console in a web page}
+
+A real page has its own \emph{host}: a small C++ program that starts the
+interpreter once and exposes a function to JavaScript. The generated directory
+is added as a subdirectory, and \code{rosetta\_python\_wasm()} turns the host
+into a CPython executable.
+
+\begin{lstlisting}[style=cpp]
+// web/host.cpp
+#include <Python.h>
+#include <emscripten.h>
+
+int main() {               // CPython's link line exports _main
+    Py_Initialize();       // person_py is already in the inittab
+    return 0;              // the runtime stays alive (EXIT_RUNTIME=0)
+}
+
+extern "C" EMSCRIPTEN_KEEPALIVE int run_python(const char *code) {
+    return PyRun_SimpleString(code);    // 0 on success, -1 on an exception
+}
+\end{lstlisting}
+
+\begin{lstlisting}[style=plain]
+# web/CMakeLists.txt
+cmake_minimum_required(VERSION 3.20)
+project(person_web C CXX)
+
+add_subdirectory(../bindings/python-wasm python-wasm)
+
+add_executable(app host.cpp)
+target_link_libraries(app PRIVATE person_py)   # `import person_py` works in app
+rosetta_python_wasm(app
+    EXPORT_NAME createApp          # the ES6 module's factory
+    RUNTIME_METHODS ccall)         # merged with CPython's own list
+
+configure_file(index.html index.html COPYONLY)
+\end{lstlisting}
+
+\code{rosetta\_python\_wasm()} adds CPython's link line, preloads the staged
+standard library, writes \emph{one} merged \code{-sEXPORTED\_RUNTIME\_METHODS}
+(Emscripten keeps only the last spelling of that flag), makes the target an ES6
+module, and --- since \code{MAIN} is not given --- adds
+\code{-sEXIT\_RUNTIME=0}, so the interpreter outlives \code{main()} and can be
+called from JavaScript afterwards. A \code{PRELOAD src@dst} argument ships your
+own \code{.py} files the same way.
+
+The page loads the module, routes Python's \code{stdout} into a
+\code{<pre>}, and runs whatever is typed:
+
+\begin{lstlisting}[style=js]
+<!-- web/index.html -->
+<textarea id="src">import person_py
+p = person_py.Person("Ada", 36)
+print(p.greet("Hello"))
+print(p.age + 1)</textarea>
+<button id="run">Run</button>
+<pre id="out"></pre>
+
+<script type="module">
+  import createApp from "./app.mjs";
+  const out = document.getElementById("out");
+  const py = await createApp({
+    print:    (s) => (out.textContent += s + "\n"),
+    printErr: (s) => (out.textContent += s + "\n"),
+  });
+  document.getElementById("run").onclick = () => {
+    out.textContent = "";
+    py.ccall("run_python", "number", ["string"],
+             [document.getElementById("src").value]);
+  };
+</script>
+\end{lstlisting}
+
+\begin{lstlisting}[style=sh]
+cd web
+emcmake cmake -S . -B build && cmake --build build
+python3 -m http.server -d build 8000     # then open http://localhost:8000
+\end{lstlisting}
+
+The page must be served over HTTP --- the module fetches its \code{.wasm} and
+\code{.data} files, which browsers refuse to do from \code{file://}. Clicking
+\emph{Run} prints the greeting computed by the C++ \code{Person::greet}, called
+from Python, inside the browser (Figure~\ref{fig:python-wasm}). A Python exception is printed with its
+traceback through \code{printErr}, and C++ exceptions thrown by the library
+arrive in Python as the same exception types as on a native build, because the
+binding code is the same.
+
+% Same guard as the MCP screenshot: the book still builds without figures/.
+\begin{figure}[ht]
+\centering
+\IfFileExists{figures/python-wasm.png}{%
+  \fbox{\includegraphics[width=0.6\textwidth]{figures/python-wasm.png}}%
+}{\fbox{\small figures/python-wasm.png is missing}}
+\caption{The page above in Chrome, after \emph{Run}. \code{Person::greet} is
+  defined here as \code{salutation + ", " + name + "!"}; the second line is
+  Python arithmetic on the C++ field \code{age}.}
+\label{fig:python-wasm}
+\end{figure}
+
+\begin{note}
+Several \lang{python-wasm} bindings can be linked into one host: add each
+directory, link each library, and each \code{inittab.cpp} registers its own
+module. The first one sets up CPython; the others reuse it.
+The per-target fields of Section~\ref{sec:targetbuild} apply as usual, so
+\field{exceptions}, \field{user\_lib} and \field{compile\_options} can differ
+from the native \lang{python} target. \code{docs/PYTHON\_WASM.md} lists every
+configure option.
+\end{note}
+
 \section{Choosing targets}
 
 A few rules of thumb, since nineteen is a lot:
@@ -290,6 +530,8 @@ A few rules of thumb, since nineteen is a lot:
   \item[JavaScript] \lang{node} for a native addon, \lang{wasm} for the browser.
     Add \lang{typescript} in either case: it costs nothing to generate and
     describes the Node addon's surface to an editor.
+  \item[Python in the browser] \lang{python-wasm} when the page should run
+    Python scripts rather than JavaScript (Section~\ref{sec:pythonwasm}).
   \item[Documentation] \lang{markdown} or \lang{html} are free --- no
     compilation, no toolchain, and they stay in step with the code by
     construction. There is little reason not to emit one.

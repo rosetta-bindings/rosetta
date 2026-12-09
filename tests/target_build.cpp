@@ -170,7 +170,9 @@ TEST(TargetBuild, AStringUserIncludeAndAnObjectUserLibAreTheShorthands) {
 TEST(TargetBuild, ExceptionsIsAWasmKeyWithTwoValues) {
     Tree tree("exc");
     EXPECT_TRUE(has(load_error(tree, R"({"lang": "python", "exceptions": "wasm"})"),
-                    "only a \"wasm\" target"));
+                    "only a \"wasm\" or \"python-wasm\" target"));
+    // python-wasm follows CPython's build by default; the key forces a model.
+    EXPECT_TRUE(load_error(tree, R"({"lang": "python-wasm", "exceptions": "wasm"})").empty());
     EXPECT_TRUE(has(load_error(tree, R"({"lang": "wasm", "exceptions": "native"})"),
                     "must be \"js\""));
     EXPECT_TRUE(load_error(tree, R"({"lang": "wasm", "exceptions": "js"})").empty());
